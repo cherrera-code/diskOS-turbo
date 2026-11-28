@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <strings.h>
+#include <sys/stat.h>
 
 #define SIZE 360
 #define CACHE 4
@@ -210,13 +211,24 @@ static int rank(const char *name)
 	return 5;
 }
 
-static char *folder_image(const char *dir)
+static void real_folder(char *dir)
 {
-	DIR *d = opendir(dir);
+	struct stat st;
+	char *slash;
+
+	if ((stat(dir, &st) || !S_ISDIR(st.st_mode)) && (slash = strrchr(dir, '/')))
+		*slash = 0;
+}
+
+static char *folder_image(char *dir)
+{
 	struct dirent *e;
 	char best[512] = "", *out = NULL;
 	int best_score = 0;
+	DIR *d;
 
+	real_folder(dir);
+	d = opendir(dir);
 	while (d && (e = readdir(d))) {
 		int s = e->d_name[0] == '.' ? 0 : rank(e->d_name);
 		if (s > best_score) {
