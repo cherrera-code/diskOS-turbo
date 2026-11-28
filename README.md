@@ -12,7 +12,8 @@ What you get today:
 - A new touch UI ([LVGL](https://lvgl.io/)): folders, queue, playlists, library, now playing, lock screen, settings.
 - Bluetooth headphones (A2DP: SBC up to XQ+, AAC, aptX, aptX HD, Opus; codec chosen per headset) with their battery level and buttons.
 - USB storage mode and USB DAC mode, S/PDIF output on the 3.5 mm jack.
-- Wi-Fi with SSH/SFTP and MPD over the network, so any MPD app can control the player.
+- Wi-Fi with SSH/SFTP and MPD over the network, so any [MPD client](https://musicpd.org/clients) on the network (including WiFi hotspot on a phone) can control the player.
+- mDNS makes player discoverable on the network by domain name.
 - Equalizer: AutoEQ presets from the card, a 10-band graphic EQ and a parametric editor, a preset per output and per Bluetooth headset.
 - Battery indicator, charge limit (with "skip once" option), low-battery power-off, sleep timer, configurable buttons.
 
@@ -43,7 +44,7 @@ Works: everything in the list above. See [docs/USAGE.md](docs/USAGE.md) for deta
 
 Not yet: Bluetooth receiver mode, IPv6. The music card is read-only on the player. Some settings in the UI do nothing yet (list in [docs/USAGE.md](docs/USAGE.md#settings)).
 
-## Formats
+### Formats
 
 Plays FLAC, MP3, MP2, WAV, AIFF, ALAC, AAC, Ogg Vorbis, Opus, APE, WavPack, TTA, WMA and Matroska audio (MKA), PCM up to 384 kHz.
 
