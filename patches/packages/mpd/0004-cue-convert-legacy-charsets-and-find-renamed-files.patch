@@ -1,0 +1,477 @@
+From: discfw
+Subject: [PATCH] cue: convert legacy charsets, find renamed audio files
+
+New "cue" plugin setting "charset": CUE sheets that are not valid UTF-8
+are converted from it; "auto" picks CP1251 or CP1252 by letter runs.
+Also used for embedded sheets.
+
+FILE names are matched against the CUE sheet's directory: another letter
+case, another audio suffix ("x.wav" in the sheet, "x.flac" on disk),
+Windows backslashes, the bare name next to the sheet when the given sub
+directory does not exist, and else the only audio file with the same
+leading track number ("06 - a.wav" -> "06 - a (b).mp3").
+---
+--- /dev/null
++++ b/src/playlist/cue/CueCharset.hxx
+@@ -0,0 +1,40 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++// Copyright The Music Player Daemon Project
++
++#pragma once
++
++#include <memory>
++#include <string>
++#include <string_view>
++
++class IcuConverter;
++
++/**
++ * Sets the charset of CUE sheets that are not valid UTF-8 (setting
++ * "charset" in the "cue" playlist plugin block): an iconv charset
++ * name, "auto" (guess CP1251 or CP1252) or empty (no conversion).
++ */
++void
++cue_charset_configure(const char *charset) noexcept;
++
++[[gnu::pure]]
++const char *
++cue_guess_legacy_charset(std::string_view sheet) noexcept;
++
++/**
++ * Converts the lines of a CUE sheet that is not valid UTF-8 from the
++ * configured charset.
++ */
++class CueLineDecoder {
++	std::unique_ptr<IcuConverter> converter;
++	std::string buffer;
++
++public:
++	explicit CueLineDecoder(const std::string &sheet) noexcept;
++	~CueLineDecoder() noexcept;
++
++	CueLineDecoder(const CueLineDecoder &) = delete;
++	CueLineDecoder &operator=(const CueLineDecoder &) = delete;
++
++	const char *Decode(const char *line) noexcept;
++};
+--- /dev/null
++++ b/src/playlist/cue/CueCharset.cxx
+@@ -0,0 +1,97 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++// Copyright The Music Player Daemon Project
++
++#include "CueCharset.hxx"
++#include "lib/icu/Converter.hxx"
++#include "util/AllocatedString.hxx"
++#include "util/CharUtil.hxx"
++#include "util/UTF8.hxx"
++#include "Log.hxx"
++
++#include <exception>
++
++static std::string cue_charset;
++
++void
++cue_charset_configure(const char *charset) noexcept
++{
++	cue_charset.clear();
++	if (charset == nullptr || *charset == 0)
++		return;
++
++	if (std::string_view{charset} == "auto") {
++		cue_charset = charset;
++		return;
++	}
++
++#ifdef HAVE_ICU_CONVERTER
++	try {
++		IcuConverter::Create(charset);
++		cue_charset = charset;
++	} catch (...) {
++		LogError(std::current_exception(), "CUE charset");
++	}
++#endif
++}
++
++/* Cyrillic letters (0xC0..0xFF in CP1251) come in runs; Western
++   accented letters (the same bytes in CP1252) sit alone inside ASCII
++   words */
++const char *
++cue_guess_legacy_charset(std::string_view sheet) noexcept
++{
++	unsigned runs = 0, mixed = 0;
++
++	for (std::size_t i = 0; i < sheet.size(); ++i) {
++		if (static_cast<unsigned char>(sheet[i]) < 0xC0)
++			continue;
++
++		const char prev = i > 0 ? sheet[i - 1] : ' ';
++		const char next = i + 1 < sheet.size() ? sheet[i + 1] : ' ';
++		if (static_cast<unsigned char>(prev) >= 0xC0 ||
++		    static_cast<unsigned char>(next) >= 0xC0)
++			++runs;
++		else if (IsAlphaASCII(prev) || IsAlphaASCII(next))
++			++mixed;
++	}
++
++	return runs > mixed ? "CP1251" : "CP1252";
++}
++
++CueLineDecoder::CueLineDecoder(const std::string &sheet) noexcept
++{
++#ifdef HAVE_ICU_CONVERTER
++	if (cue_charset.empty() || ValidateUTF8(sheet.c_str()))
++		return;
++
++	const char *charset = cue_charset == "auto"
++		? cue_guess_legacy_charset(sheet)
++		: cue_charset.c_str();
++
++	try {
++		converter = IcuConverter::Create(charset);
++	} catch (...) {
++	}
++#else
++	(void)sheet;
++#endif
++}
++
++CueLineDecoder::~CueLineDecoder() noexcept = default;
++
++const char *
++CueLineDecoder::Decode(const char *line) noexcept
++{
++#ifdef HAVE_ICU_CONVERTER
++	if (converter == nullptr)
++		return line;
++
++	try {
++		const auto utf8 = converter->ToUTF8(line);
++		buffer = utf8.c_str();
++		return buffer.c_str();
++	} catch (...) {
++	}
++#endif
++	return line;
++}
+--- a/src/playlist/plugins/CuePlaylistPlugin.cxx
++++ b/src/playlist/plugins/CuePlaylistPlugin.cxx
+@@ -4,44 +4,249 @@
+ #include "CuePlaylistPlugin.hxx"
+ #include "../PlaylistPlugin.hxx"
+ #include "../SongEnumerator.hxx"
++#include "../cue/CueCharset.hxx"
+ #include "../cue/CueParser.hxx"
++#include "config/Block.hxx"
++#include "decoder/DecoderList.hxx"
++#include "fs/AllocatedPath.hxx"
++#include "fs/DirectoryReader.hxx"
++#include "fs/Traits.hxx"
++#include "input/InputStream.hxx"
+ #include "input/TextInputStream.hxx"
++#include "util/StringCompare.hxx"
++#include "util/UriExtract.hxx"
++
++#include <algorithm>
++#include <string>
++#include <vector>
++
++/**
++ * Maps a CUE "FILE" name to a file that exists next to the CUE
++ * sheet: the same name in another letter case, or the same name
++ * with another audio suffix (e.g. "x.wav" in the sheet, "x.flac" on
++ * disk).
++ */
++class CueFileResolver {
++	std::string dir;
++
++	std::string cached_name, cached_result;
++
++public:
++	explicit CueFileResolver(const char *cue_uri) noexcept {
++		if (PathTraitsUTF8::IsAbsolute(cue_uri)) {
++			std::string_view uri{cue_uri};
++			dir = uri.substr(0, uri.rfind('/'));
++		}
++	}
++
++	std::string Resolve(const std::string &name) noexcept;
++
++private:
++	static std::vector<std::string> List(const std::string &dir_utf8) noexcept;
++};
++
++std::vector<std::string>
++CueFileResolver::List(const std::string &dir_utf8) noexcept
++{
++	std::vector<std::string> names;
++
++	try {
++		const auto dir_fs = AllocatedPath::FromUTF8(dir_utf8);
++		if (dir_fs.IsNull())
++			return names;
++
++		DirectoryReader reader(dir_fs);
++		while (reader.ReadEntry()) {
++			auto name = reader.GetEntry().ToUTF8();
++			if (!name.empty() && name.front() != '.')
++				names.emplace_back(std::move(name));
++		}
++	} catch (...) {
++	}
++
++	std::sort(names.begin(), names.end());
++	return names;
++}
++
++static std::string_view
++Stem(std::string_view name) noexcept
++{
++	const auto dot = name.rfind('.');
++	return dot == name.npos || dot == 0 ? name : name.substr(0, dot);
++}
++
++static bool
++IsAudioFile(std::string_view name) noexcept
++{
++	const auto suffix = PathTraitsUTF8::GetFilenameSuffix(name);
++	return !suffix.empty() && !StringIsEqualIgnoreCase(suffix, "cue") &&
++		decoder_plugins_supports_suffix(suffix);
++}
++
++/**
++ * The track number a file name starts with ("06 - x.wav" -> "6"), or
++ * an empty string.
++ */
++static std::string_view
++LeadingNumber(std::string_view name) noexcept
++{
++	std::size_t n = 0;
++	while (n < name.size() && name[n] >= '0' && name[n] <= '9')
++		++n;
++	if (n == 0 || n == name.size())
++		return {};
++
++	auto digits = name.substr(0, n);
++	while (digits.size() > 1 && digits.front() == '0')
++		digits.remove_prefix(1);
++	return digits;
++}
++
++static const std::string *
++FindAudioFile(const std::vector<std::string> &names, std::string_view base) noexcept
++{
++	for (const auto &i : names)
++		if (i == base)
++			return &i;
++
++	for (const auto &i : names)
++		if (StringIsEqualIgnoreCase(i, base))
++			return &i;
++
++	const auto stem = Stem(base);
++	for (const auto &i : names)
++		if (StringIsEqualIgnoreCase(Stem(i), stem) && IsAudioFile(i))
++			return &i;
++
++	/* a renamed track file: the only audio file with the same
++	   track number */
++	const auto number = LeadingNumber(base);
++	if (number.empty())
++		return nullptr;
++
++	const std::string *found = nullptr;
++	for (const auto &i : names) {
++		if (LeadingNumber(i) != number || !IsAudioFile(i))
++			continue;
++		if (found != nullptr)
++			return nullptr;
++		found = &i;
++	}
++
++	return found;
++}
++
++std::string
++CueFileResolver::Resolve(const std::string &name) noexcept
++{
++	if (dir.empty() || name.empty() || uri_has_scheme(name) ||
++	    PathTraitsUTF8::IsAbsolute(name.c_str()))
++		return name;
++
++	if (name == cached_name)
++		return cached_result;
++
++	std::string path = name;
++	std::replace(path.begin(), path.end(), '\\', '/');
++
++	const auto slash = path.rfind('/');
++	const std::string sub = slash == path.npos ? std::string{} : path.substr(0, slash);
++	const std::string base = slash == path.npos ? path : path.substr(slash + 1);
++
++	cached_name = name;
++	cached_result = name;
++
++	if (!sub.empty()) {
++		const auto names = List(dir + "/" + sub);
++		if (const auto *found = FindAudioFile(names, base)) {
++			cached_result = sub + "/" + *found;
++			return cached_result;
++		}
++	}
++
++	/* a missing sub directory, e.g. an absolute Windows path:
++	   look next to the CUE sheet */
++	const auto names = List(dir);
++	if (const auto *found = FindAudioFile(names, base))
++		cached_result = *found;
++	return cached_result;
++}
+ 
+ class CuePlaylist final : public SongEnumerator {
++	static constexpr std::size_t MAX_LINES = 65536;
++
++	CueFileResolver resolver;
+ 	TextInputStream tis;
+ 	CueParser parser;
+ 
++	std::vector<std::string> lines;
++	std::size_t next_line = 0;
++	std::unique_ptr<CueLineDecoder> decoder;
++
+  public:
+ 	explicit CuePlaylist(InputStreamPtr &&is)
+-		:tis(std::move(is)) {
++		:resolver(is->GetURI()), tis(std::move(is)) {
+ 	}
+ 
+ 	std::unique_ptr<DetachedSong> NextSong() override;
++
++private:
++	void Load();
++
++	std::unique_ptr<DetachedSong> Resolve(std::unique_ptr<DetachedSong> song) noexcept {
++		if (song != nullptr)
++			song->SetURI(resolver.Resolve(song->GetURI()));
++		return song;
++	}
+ };
+ 
++static bool
++cue_playlist_init(const ConfigBlock &block)
++{
++	cue_charset_configure(block.GetBlockValue("charset", ""));
++	return true;
++}
++
+ static std::unique_ptr<SongEnumerator>
+ cue_playlist_open_stream(InputStreamPtr &&is)
+ {
+ 	return std::make_unique<CuePlaylist>(std::move(is));
+ }
+ 
++void
++CuePlaylist::Load()
++{
++	std::string sheet;
++	const char *line;
++
++	while (lines.size() < MAX_LINES && (line = tis.ReadLine()) != nullptr) {
++		lines.emplace_back(line);
++		sheet += line;
++		sheet += '\n';
++	}
++
++	decoder = std::make_unique<CueLineDecoder>(sheet);
++}
++
+ std::unique_ptr<DetachedSong>
+ CuePlaylist::NextSong()
+ {
++	if (decoder == nullptr)
++		Load();
++
+ 	auto song = parser.Get();
+ 	if (song != nullptr)
+-		return song;
++		return Resolve(std::move(song));
+ 
+-	const char *line;
+-	while ((line = tis.ReadLine()) != nullptr) {
+-		parser.Feed(line);
++	while (next_line < lines.size()) {
++		parser.Feed(decoder->Decode(lines[next_line++].c_str()));
+ 		song = parser.Get();
+ 		if (song != nullptr)
+-			return song;
++			return Resolve(std::move(song));
+ 	}
+ 
+ 	parser.Finish();
+-	return parser.Get();
++	return Resolve(parser.Get());
+ }
+ 
+ static const char *const cue_playlist_suffixes[] = {
+@@ -56,6 +261,7 @@
+ 
+ const PlaylistPlugin cue_playlist_plugin =
+ 	PlaylistPlugin("cue", cue_playlist_open_stream)
++	.WithInit(cue_playlist_init)
+ 	.WithAsFolder()
+ 	.WithSuffixes(cue_playlist_suffixes)
+ 	.WithMimeTypes(cue_playlist_mime_types);
+--- a/src/playlist/plugins/EmbeddedCuePlaylistPlugin.cxx
++++ b/src/playlist/plugins/EmbeddedCuePlaylistPlugin.cxx
+@@ -10,6 +10,7 @@
+ #include "EmbeddedCuePlaylistPlugin.hxx"
+ #include "../PlaylistPlugin.hxx"
+ #include "../SongEnumerator.hxx"
++#include "../cue/CueCharset.hxx"
+ #include "../cue/CueParser.hxx"
+ #include "tag/Handler.hxx"
+ #include "tag/Generic.hxx"
+@@ -46,6 +47,8 @@
+ 
+ 	std::unique_ptr<CueParser> parser;
+ 
++	std::unique_ptr<CueLineDecoder> decoder;
++
+ 	std::unique_ptr<DetachedSong> NextSong() override;
+ };
+ 
+@@ -89,6 +92,7 @@
+ 	playlist->filename = PathTraitsUTF8::GetBase(uri);
+ 
+ 	playlist->cuesheet = std::move(extract_cuesheet.cuesheet);
++	playlist->decoder = std::make_unique<CueLineDecoder>(playlist->cuesheet);
+ 
+ 	playlist->next = playlist->cuesheet.data();
+ 	playlist->parser = std::make_unique<CueParser>();
+@@ -117,7 +121,7 @@
+ 			   end of the buffer */
+ 			next += strlen(line);
+ 
+-		parser->Feed(line);
++		parser->Feed(decoder->Decode(line));
+ 		song = parser->Get();
+ 		if (song != nullptr) {
+ 			song->SetURI(filename);
+--- a/src/playlist/plugins/meson.build
++++ b/src/playlist/plugins/meson.build
+@@ -10,11 +10,15 @@
+   flac_dep,
+   input_basic_dep,
+   config_dep,
++  decoder_glue_dep,
++  fs_dep,
++  icu_dep,
+ ]
+ 
+ playlist_features.set('ENABLE_CUE', get_option('cue'))
+ if get_option('cue')
+   playlist_plugins_sources += [
++    '../cue/CueCharset.cxx',
+     '../cue/CueParser.cxx',
+     'CuePlaylistPlugin.cxx',
+     'EmbeddedCuePlaylistPlugin.cxx',

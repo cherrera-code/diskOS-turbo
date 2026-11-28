@@ -1,0 +1,142 @@
+From: discfw
+Subject: [PATCH] cue: fix "gaps appended" sheets, stray quotes, track artist
+
+EAC "gaps appended" multi-file sheets put a track's pregap (INDEX 00)
+at the end of the previous FILE and its audio (INDEX 01) in the next one.
+The parser bound such tracks to the previous file at the pregap offset;
+move them to the new file instead and let the previous track play to the
+end of its file. Only set a track's end time from an index in the same
+file.
+
+Take a quoted value up to the last quote of the line, so unescaped quotes
+inside titles do not cut them. Tracks without their own PERFORMER get the
+top-level one as artist.
+---
+--- a/src/playlist/cue/CueParser.cxx
++++ b/src/playlist/cue/CueParser.cxx
+@@ -4,7 +4,6 @@
+ #include "CueParser.hxx"
+ #include "tag/ParseName.hxx"
+ #include "util/CharUtil.hxx"
+-#include "util/StringSplit.hxx"
+ #include "util/StringStrip.hxx"
+ 
+ #include <algorithm>
+@@ -25,15 +24,18 @@
+ 	return word;
+ }
+ 
++/* the last quote ends the value: some rippers leave unescaped quotes
++   inside titles */
+ static std::string_view
+ cue_next_quoted(std::string_view &src) noexcept
+ {
+-	auto [value, rest] = Split(src, '"');
+-	if (rest.data() == nullptr)
++	const auto end = src.rfind('"');
++	if (end == src.npos)
+ 		/* syntax error - ignore it silently */
+ 		return std::exchange(src, {});
+ 
+-	src = rest;
++	const auto value = src.substr(0, end);
++	src = src.substr(end + 1);
+ 	return value;
+ }
+ 
+@@ -150,6 +152,8 @@
+ 		return;
+ 
+ 	assert(!current->GetTag().IsDefined());
++	if (!header_performer.empty() && !song_tag.HasType(TAG_ARTIST))
++		song_tag.AddItem(TAG_ARTIST, header_performer);
+ 	current->SetTag(song_tag.Commit());
+ 
+ 	finished = std::move(previous);
+@@ -180,6 +184,13 @@
+ 			? TAG_ARTIST
+ 			: TAG_ALBUM_ARTIST;
+ 
++		if (state == HEADER) {
++			auto value = src;
++			value = cue_next_value(value);
++			if (value.data() != nullptr)
++				header_performer = value;
++		}
++
+ 		TagBuilder *tag = GetCurrentTag();
+ 		if (tag != nullptr)
+ 			cue_add_tag(*tag, type, src);
+@@ -189,20 +200,38 @@
+ 		else if (state == TRACK)
+ 			cue_add_tag(song_tag, TAG_TITLE, src);
+ 	} else if (command == "FILE"sv) {
+-		Commit();
+-
+ 		const auto new_filename = cue_next_value(src);
+-		if (new_filename.data() == nullptr)
++		const auto type = new_filename.data() != nullptr
++			? cue_next_token(src)
++			: std::string_view{};
++		const bool supported = type.data() != nullptr &&
++			(type == "WAVE"sv ||
++			 type == "FLAC"sv || /* non-standard */
++			 type == "MP3"sv ||
++			 type == "AIFF"sv);
++
++		if (supported && state == TRACK && current != nullptr &&
++		    !ignore_index) {
++			/* "gaps appended" layout: this track's pregap
++			   (INDEX 00) ends the previous file, its audio
++			   (INDEX 01) is in the new one; the previous
++			   track plays to the end of its file */
++			if (previous != nullptr &&
++			    filename == previous->GetURI())
++				previous->SetEndTime(SongTime::zero());
++
++			filename = new_filename;
++			current->SetURI(filename);
++			current->SetStartTime(SongTime::zero());
+ 			return;
++		}
+ 
+-		const auto type = cue_next_token(src);
+-		if (type.data() == nullptr)
++		Commit();
++
++		if (new_filename.data() == nullptr || type.data() == nullptr)
+ 			return;
+ 
+-		if (type != "WAVE"sv &&
+-		    type != "FLAC"sv && /* non-standard */
+-		    type != "MP3"sv &&
+-		    type != "AIFF"sv) {
++		if (!supported) {
+ 			state = IGNORE_FILE;
+ 			return;
+ 		}
+@@ -253,7 +282,8 @@
+ 		if (position_ms < 0)
+ 			return;
+ 
+-		if (previous != nullptr && previous->GetStartTime().ToMS() < (unsigned)position_ms)
++		if (previous != nullptr && filename == previous->GetURI() &&
++		    previous->GetStartTime().ToMS() < (unsigned)position_ms)
+ 			previous->SetEndTime(SongTime::FromMS(position_ms));
+ 
+ 		if (current != nullptr)
+--- a/src/playlist/cue/CueParser.hxx
++++ b/src/playlist/cue/CueParser.hxx
+@@ -54,6 +54,12 @@
+ 	std::string filename;
+ 
+ 	/**
++	 * The top-level "PERFORMER": the artist of tracks without
++	 * their own.
++	 */
++	std::string header_performer;
++
++	/**
+ 	 * The song currently being edited.
+ 	 */
+ 	std::unique_ptr<DetachedSong> current;

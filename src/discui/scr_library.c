@@ -455,7 +455,7 @@ static void row(void *ctx, int idx, struct vrow *r)
 		r->icon = LV_SYMBOL_REFRESH;
 		snprintf(r->text, sizeof(r->text), "Scan for changes");
 		if (app.mpd.updating)
-			snprintf(r->sub, sizeof(r->sub), "Scanning…");
+			scan_status(r->sub, sizeof(r->sub));
 		else if (app.mpd.connected)
 			snprintf(r->sub, sizeof(r->sub), "%u song%s", l->songs, l->songs == 1 ? "" : "s");
 		break;
@@ -897,6 +897,11 @@ static void on_event(uint32_t evs, void *ctx)
 {
 	struct lib *l = ctx;
 
+	if (!(evs & ~EV_SECOND)) {
+		if (app.mpd.updating)
+			vlist_refresh(l->list);
+		return;
+	}
 	if (evs & EV_DB) {
 		top(l)->first = vlist_first(l->list);
 		load(l);
@@ -933,7 +938,7 @@ static lv_obj_t *create(void *arg)
 	snprintf(l->st[0].title, sizeof(l->st[0].title), "Library");
 	l->depth = 1;
 	load(l);
-	app_listen(l->scr, EV_DB | EV_SONG | EV_UPDATE, on_event, l);
+	app_listen(l->scr, EV_DB | EV_SONG | EV_UPDATE | EV_SECOND, on_event, l);
 	lv_obj_add_event_cb(l->scr, on_delete, LV_EVENT_DELETE, l);
 	return l->scr;
 }

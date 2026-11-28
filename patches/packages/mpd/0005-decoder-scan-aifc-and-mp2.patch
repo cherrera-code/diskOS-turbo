@@ -1,0 +1,27 @@
+From: discfw
+Subject: [PATCH] decoder: scan *.aifc and *.mp2
+
+libsndfile reads AIFF-C and libmpg123 decodes MPEG Layer II, but
+without the suffixes these files are not scanned.
+---
+--- a/src/decoder/plugins/SndfileDecoderPlugin.cxx
++++ b/src/decoder/plugins/SndfileDecoderPlugin.cxx
+@@ -284,7 +284,7 @@
+ }
+ 
+ static const char *const sndfile_suffixes[] = {
+-	"wav", "aiff", "aif", /* Microsoft / SGI / Apple */
++	"wav", "aiff", "aif", "aifc", /* Microsoft / SGI / Apple */
+ 	"au", "snd", /* Sun / DEC / NeXT */
+ 	"paf", /* Paris Audio File */
+ 	"iff", "svx", /* Commodore Amiga IFF / SVX */
+--- a/src/decoder/plugins/Mpg123DecoderPlugin.cxx
++++ b/src/decoder/plugins/Mpg123DecoderPlugin.cxx
+@@ -555,6 +555,7 @@
+ 
+ static const char *const mpg123_suffixes[] = {
+ 	"mp3",
++	"mp2",
+ 	nullptr
+ };
+ 

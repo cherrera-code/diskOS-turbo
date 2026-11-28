@@ -126,7 +126,10 @@ static void apply(const char *key)
 		eq_apply();
 	else if (!strcmp(key, "wifi.enabled") || !strcmp(key, "bt.enabled") || prefix(key, "net.") || !strcmp(key, "bt.battery"))
 		spawn_apply(key);
-	else if (!strcmp(key, "audio.spdif")) {
+	else if (!strcmp(key, "lib.cue_charset")) {
+		spawn_apply(key);
+		ev_toast("Reading CUE sheets again…");
+	} else if (!strcmp(key, "audio.spdif")) {
 		spawn_apply(key);
 		ev_toast(set_get_bool(key) ? "S/PDIF on: the 3.5 mm jack is digital, fixed level" : "S/PDIF off");
 	}

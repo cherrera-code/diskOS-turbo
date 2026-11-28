@@ -248,7 +248,10 @@ static void library_rows(struct spage *p)
 	if (mpdc_stats(&songs, &albums, &artists, &upd, &play)) {
 		snprintf(line, sizeof(line), "%u songs · %u albums · %u artists", songs, albums, artists);
 		add_info(p, line);
-		snprintf(line, sizeof(line), "%s", app.mpd.updating ? "Scanning…" : upd ? "Library up to date" : "Never scanned");
+		if (app.mpd.updating)
+			scan_status(line, sizeof(line));
+		else
+			snprintf(line, sizeof(line), "%s", upd ? "Library up to date" : "Never scanned");
 		add_info(p, line);
 	} else {
 		add_info(p, "Music service not running");
@@ -540,7 +543,7 @@ static void timer_cb(lv_timer_t *t)
 {
 	struct spage *p = lv_timer_get_user_data(t);
 
-	if (app.sys.screen_on && lv_screen_active() == p->scr)
+	if (app.sys.screen_on && lv_screen_active() == p->scr && (strcmp(p->id, "library") || app.mpd.updating))
 		refresh(p);
 }
 
@@ -571,6 +574,8 @@ static lv_obj_t *page_create(void *arg)
 	lv_obj_set_pos(p->list, 0, CONTENT_Y);
 	if (!strcmp(p->id, "battery") || !strcmp(p->id, "system"))
 		p->timer = lv_timer_create(timer_cb, 3000, p);
+	else if (!strcmp(p->id, "library"))
+		p->timer = lv_timer_create(timer_cb, 2000, p);
 	refresh(p);
 	app_listen(p->scr, EV_SETTINGS | EV_SYS | (!strcmp(p->id, "library") ? EV_UPDATE | EV_DB : 0) | (!strcmp(p->id, "audio") ? EV_EQ : 0),
 		   on_event, p);

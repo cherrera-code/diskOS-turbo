@@ -1,7 +1,7 @@
 #!/bin/sh
 # AP6212 (BCM43438): bcmdhd powers both halves (it owns bt_reg_on). It loads at every boot and is never unloaded:
 # it needs a 1 MB contiguous buffer, which fails once memory is fragmented (the chip stays powered off until used).
-# Wi-Fi: wpa_supplicant + udhcpc (hook starts mdnsd/ntpd); power save on, or Wi-Fi starves Bluetooth A2DP (shared radio). Bluetooth: firmware over ttyS0 as stock, then bluealsa (HFP-AG with bt.battery: headsets report their battery only over HFP).
+# Wi-Fi: wpa_supplicant + udhcpc (hook starts mdnsd/ntpd; wifi-event re-leases when the network changes); power save on, or Wi-Fi starves Bluetooth A2DP (shared radio). Bluetooth: firmware over ttyS0 as stock, then bluealsa (HFP-AG with bt.battery: headsets report their battery only over HFP).
 S=/usr/data/discfw
 WCONF=$S/wifi/wpa_supplicant.conf
 BTFW=/lib/firmware/bt_bcm/BCM4343A1_001.002.009.1026.1055.hcd
@@ -37,11 +37,12 @@ wifi_start() {
 	iw dev wlan0 set power_save on
 	hostname_from_mac
 	wpa_supplicant -B -s -i wlan0 -c $WCONF -P /run/wpa_supplicant.pid
+	wpa_cli -B -i wlan0 -a /usr/libexec/discfw/wifi-event -P /run/wpa_cli.wlan0.pid
 	udhcpc -f -S -i wlan0 -x hostname:"$(hostname)" -p /run/udhcpc.wlan0.pid > /dev/null 2>&1 &
 }
 
 wifi_stop() {
-	for p in udhcpc.wlan0 wpa_supplicant; do [ -s /run/$p.pid ] && kill "$(cat /run/$p.pid)" 2>/dev/null; rm -f /run/$p.pid; done
+	for p in wpa_cli.wlan0 udhcpc.wlan0 wpa_supplicant; do [ -s /run/$p.pid ] && kill "$(cat /run/$p.pid)" 2>/dev/null; rm -f /run/$p.pid; done
 	killall mdnsd ntpd 2>/dev/null
 	ip addr flush dev wlan0 2>/dev/null
 	ip link set wlan0 down 2>/dev/null

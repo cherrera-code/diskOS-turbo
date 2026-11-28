@@ -44,6 +44,7 @@ struct mpdstate {
 	bool repeat, random, single, consume;
 	unsigned rate, bits, channels, kbps;
 	bool updating;
+	unsigned update_id;
 	char error[128];
 	struct song cur;
 };

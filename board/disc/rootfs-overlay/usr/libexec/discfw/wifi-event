@@ -1,0 +1,6 @@
+#!/bin/sh
+[ "$2" = CONNECTED ] || exit 0
+lease=$(cat /run/dhcp.wlan0.ssid 2>/dev/null) || exit 0
+[ "$(wpa_cli -i wlan0 status | sed -n 's/^ssid=//p')" = "$lease" ] && exit 0
+logger -t wifi-event "network changed, new DHCP lease"
+pid=$(cat /run/udhcpc.wlan0.pid) && kill -USR2 "$pid" && kill -USR1 "$pid"

@@ -22,6 +22,7 @@ echo "$now" >> $L
 cfg() { discfw cfg "$1"; }
 pw=$(cfg net.mpd_password)
 rg=$(cfg play.replaygain)
+cs=$(cfg lib.cue_charset)
 
 {
 	cat <<CONF
@@ -45,6 +46,18 @@ volume_normalization "no"
 max_connections "16"
 max_playlist_length "65536"
 local_permissions "read,add,control,admin"
+playlist_plugin {
+	name "cue"
+	charset "${cs:-auto}"
+}
+playlist_plugin {
+	name "embcue"
+	as_directory "yes"
+}
+playlist_plugin {
+	name "flac"
+	as_directory "yes"
+}
 CONF
 	if [ "$(cfg net.mpd)" = 1 ]; then
 		echo 'bind_to_address "any"'

@@ -8,6 +8,7 @@ discfw replaces the software of the [FiiO Snowsky Disc](https://www.fiio.com/) m
 What you get today:
 
 - Music playback with [MPD](https://www.musicpd.org/), gapless, PCM up to 384 kHz, without annoying delay before start.
+- CUE sheets, embedded too, even broken ones and old Windows encodings.
 - A new touch UI ([LVGL](https://lvgl.io/)): folders, queue, playlists, library, now playing, lock screen, settings.
 - Bluetooth headphones (A2DP: SBC, aptX, aptX HD) with their battery level and buttons.
 - USB storage mode and USB DAC mode, S/PDIF output on the 3.5 mm jack.
@@ -41,6 +42,20 @@ What you get today:
 Works: everything in the list above. See [docs/USAGE.md](docs/USAGE.md) for details.
 
 Not yet: Bluetooth receiver mode, IPv6. The music card is read-only on the player. Some settings in the UI do nothing yet (list in [docs/USAGE.md](docs/USAGE.md#settings)).
+
+## Formats
+
+Plays FLAC, MP3, MP2, WAV, AIFF, ALAC, AAC, Ogg Vorbis, Opus, APE, WavPack, TTA, WMA and Matroska audio (MKA), PCM up to 384 kHz.
+
+CUE sheets work: a `.cue` file next to the music, or a sheet inside the music file. Old Windows text encodings work too (Settings → Library → CUE sheet encoding).
+
+The stock firmware has these, discfw does not (yet):
+
+- DSD (DSF, DFF)
+- SACD ISO images
+- DTS
+- M3U playlist files on the card (discfw has its own playlists)
+- Lyrics (LRC)
 
 ## Hardware
 

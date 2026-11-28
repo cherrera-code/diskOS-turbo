@@ -1,0 +1,32 @@
+From: discfw
+Subject: [PATCH] update: keep what a cancelled walk did not visit
+
+When MPD exits during a database update (e.g. at power-off), the walk is
+cancelled: its loop stops, but each directory it was in still purged the
+entries it had not reached, and the database was saved without them. A
+power-off during a scan of a 54k song library left 20k songs. Return
+before purging, and skip the playlist checks, when cancelled.
+---
+--- a/src/db/update/Walk.cxx
++++ b/src/db/update/Walk.cxx
+@@ -382,6 +382,11 @@
+ 		UpdateDirectoryChild(directory, child_exclude_list, name_utf8, info2);
+ 	}
+ 
++	if (cancel)
++		/* a cancelled walk (e.g. MPD shutting down) did not see
++		   the rest of this directory: keep it */
++		return true;
++
+ 	PurgeDeletedFromDirectory(directory);
+ 
+ 	directory.mtime = info.mtime;
+@@ -528,7 +533,7 @@
+ 		UpdateDirectory(root, exclude_list, info);
+ 	}
+ 
+-	{
++	if (!cancel) {
+ 		const ScopeDatabaseLock protect;
+ 		root.ClearInPlaylist();
+ 		PurgeDanglingFromPlaylists(root);

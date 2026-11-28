@@ -1,7 +1,7 @@
 #!/bin/sh
 # Folder and library playback regression test on the host: a real MPD (null output) and the headless discui, driven
 # through its debug socket. Covers start track, rejected files, play through folders (chain, stale state, wrap, stop),
-# recursive order, shuffle, and the Library Songs, Hi-res and Recently added menus. Needs mpd, mpc, socat, ffmpeg.
+# recursive order, shuffle, CUE sheets, and the Library Songs, Hi-res and Recently added menus. Needs mpd, mpc, socat, ffmpeg.
 # Usage: scripts/host-foldertest
 set -e
 TOP=$(cd "$(dirname "$0")/.." && pwd)
@@ -64,7 +64,24 @@ while [ $i -lt 2100 ]; do
 	cp "$M/A/1.flac" "$M/P/p$i.flac"
 	i=$((i + 1))
 done
-printf 'not audio' > "$M/C/bad.alac"
+printf 'not audio' > "$M/C/bad.wv"
+
+sheet() {
+	printf 'PERFORMER "Kay"\nTITLE "%s"\nFILE "%s" WAVE\n' "$2" "$1"
+	printf '  TRACK 01 AUDIO\n    TITLE "Kilo One"\n    INDEX 01 00:00:00\n'
+	printf '  TRACK 02 AUDIO\n    TITLE "Kilo Two"\n    INDEX 01 00:03:00\n'
+	printf '  TRACK 03 AUDIO\n    TITLE "Kilo Three"\n    INDEX 01 00:06:00\n'
+}
+cue_folders() {
+	tone K/album.flac 9
+	sheet album.wav Kilo > "$M/K/album.cue"
+	tone T/t1.flac
+	tone T/sub/album.flac 9
+	sheet album.flac Tango > "$M/T/sub/album.cue"
+	mkdir -p "$M/N"
+	ffmpeg -nostdin -loglevel error -f lavfi -i anullsrc=r=44100:cl=stereo -t 610 -metadata "CUESHEET=$(sheet img.flac November)" \
+		-c:a flac "$M/N/img.flac"
+}
 
 mkdir -p "$W/data/mpd/playlists"
 cat > "$W/mpd.conf" <<EOF
@@ -79,6 +96,18 @@ pid_file "$R/mpd.pid"
 bind_to_address "$R/mpd.sock"
 log_file "$W/mpd.log"
 auto_update "no"
+playlist_plugin {
+	name "cue"
+	charset "auto"
+}
+playlist_plugin {
+	name "embcue"
+	as_directory "yes"
+}
+playlist_plugin {
+	name "flac"
+	as_directory "yes"
+}
 audio_output {
 	type "null"
 	name "null"
@@ -86,6 +115,9 @@ audio_output {
 }
 EOF
 mpd "$W/mpd.conf" 2>/dev/null
+m update --wait
+cue_folders
+sleep 1.1
 m update --wait
 tone R/s3/1.flac
 
@@ -152,6 +184,22 @@ ui tap 180 87
 check "recursive order: files, then subfolders in natural order, unscanned included" "$(q)" \
 	"R/r1.flac R/r2.flac R/s2/1.flac $R/sdfile/R/s3/1.flac R/s10/1.flac"
 
+start_ui play.order=seq play.through_folders=0 play.recursive=0
+play_row K 1
+check "CUE: tracks replace the image, FILE .wav finds album.flac" "$(cur) $(q)" \
+	"K/album.cue/track0002 K/album.cue/track0001 K/album.cue/track0002 K/album.cue/track0003"
+play_row N 0
+check "embedded CUE sheet" "$(q)" "N/img.flac.cue/track0001 N/img.flac.cue/track0002 N/img.flac.cue/track0003"
+
+start_ui play.order=seq play.through_folders=0 play.recursive=1
+m stop
+m clear
+ui folder "$M/T"
+ui tap 180 41
+ui tap 180 87
+check "recursive: CUE tracks in a subfolder" "$(q)" \
+	"T/t1.flac T/sub/album.cue/track0001 T/sub/album.cue/track0002 T/sub/album.cue/track0003"
+
 firsts=
 for i in 1 2 3 4 5 6; do
 	m stop
@@ -212,7 +260,9 @@ m clear
 ui goto library
 lib_scroll
 lib_menu 85 0
-check "hold Recently added: Play in album order" "$(q)" "L/1.flac L/2.flac"
+check "hold Recently added: Play in album order, newer CUE albums first" \
+	"$(q | grep -o 'K/album.cue/track0001 K/album.cue/track0002 K/album.cue/track0003') $(q | grep -o 'L/1.flac L/2.flac$') $(q | wc -w)" \
+	"K/album.cue/track0001 K/album.cue/track0002 K/album.cue/track0003 L/1.flac L/2.flac 11"
 
 texts() { printf 'dump\n' | socat -t5 - "UNIX-CONNECT:$R/discui.sock" | sed -n 's/.* text=\(..*\)$/\1/p' | tr '\n' '|'; }
 

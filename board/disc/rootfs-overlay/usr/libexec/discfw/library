@@ -1,17 +1,55 @@
 #!/bin/sh
 # Library maintenance. Usage: library reset   (drop the MPD database and scan from scratch)
+#                             library recue   (re-read all CUE files, e.g. after an encoding change)
 D=/usr/data/discfw/mpd
-case "$1" in
-reset)
+M=/media/sd
+
+stop_mpd() {
 	touch /run/mpd.hold
 	killall mpd 2>/dev/null
 	for i in $(seq 1 50); do pidof mpd > /dev/null || break; sleep 0.1; done
-	rm -f $D/database $D/database.bad
+}
+
+start_and_scan() {
 	rm -f /run/mpd.hold
 	for i in $(seq 1 100); do [ -S /run/mpd.sock ] && mpc -q -h /run/mpd.sock update 2>/dev/null && break; sleep 0.3; done
+}
+
+# Drops the virtual directories of CUE files on the card from the database, so the next scan parses them again.
+drop_cue_dirs() {
+	awk -v root="$M" '
+	function flush(   i) { for (i = 1; i <= n; i++) print buf[i]; n = 0 }
+	skip != "" { if ($0 == "end: " skip) skip = ""; next }
+	n {
+		buf[++n] = $0
+		if (index($0, "begin: ") == 1) {
+			p = substr($0, 8)
+			drop = pl && tolower(p) ~ /\.cue$/ && (getline tmp < (root "/" p)) >= 0
+			close(root "/" p)
+			if (drop) { skip = p; n = 0 } else flush()
+		} else if ($0 == "type: playlist") {
+			pl = 1
+		}
+		next
+	}
+	index($0, "directory: ") == 1 { buf[++n] = $0; pl = 0; next }
+	{ print }
+	' "$D/database" > "$D/database.new" && mv -f "$D/database.new" "$D/database"
+}
+
+case "$1" in
+reset)
+	stop_mpd
+	rm -f $D/database $D/database.bad
+	start_and_scan
+	;;
+recue)
+	stop_mpd
+	[ -f $D/database ] && drop_cue_dirs
+	start_and_scan
 	;;
 *)
-	echo "usage: library reset" >&2
+	echo "usage: library reset|recue" >&2
 	exit 2
 	;;
 esac

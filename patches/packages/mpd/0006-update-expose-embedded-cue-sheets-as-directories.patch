@@ -1,0 +1,470 @@
+From: discfw
+Subject: [PATCH] update: embedded CUE sheets as directories, one sheet per file
+
+When the "embcue" or "flac" playlist plugin has "as_directory" set, a
+song file of at least 10 minutes with an embedded CUE sheet gets the
+virtual directory "NAME.cue" with its tracks, like an external sheet. A
+CUE file next to it wins. Only new or changed files are probed (and all
+files on "rescan"), so the update does not read every file twice. The
+lead-out of a FLAC CUESHEET block is not a track.
+
+Of several CUE sheets in one directory for the same files, only the best
+one is kept: more non-ASCII text (other encodings lose accents), then the
+one named like its file. A worse sheet is dropped when parsed, so it
+causes no database change on later updates.
+
+A playlist plugin without open_stream is never used as a folder: with
+"as_directory" on "embcue", a file with a suffix only it claims (e.g.
+"mp2" without a decoder for it) called a null pointer.
+---
+--- a/src/playlist/PlaylistRegistry.hxx
++++ b/src/playlist/PlaylistRegistry.hxx
+@@ -77,6 +77,13 @@
+ FindPlaylistPluginBySuffix(std::string_view suffix) noexcept;
+ 
+ /**
++ * Is the plugin enabled and is its "as_directory" option set?
++ */
++[[gnu::pure]]
++bool
++IsPlaylistPluginEnabledAsFolder(const PlaylistPlugin &plugin) noexcept;
++
++/**
+  * Determines if there is a playlist plugin which can handle the
+  * specified file name suffix.
+  */
+--- a/src/playlist/PlaylistRegistry.cxx
++++ b/src/playlist/PlaylistRegistry.cxx
+@@ -254,6 +254,17 @@
+ 	return nullptr;
+ }
+ 
++bool
++IsPlaylistPluginEnabledAsFolder(const PlaylistPlugin &plugin) noexcept
++{
++	for (std::size_t i = 0; playlist_plugins[i] != nullptr; ++i)
++		if (playlist_plugins[i] == &plugin)
++			return playlist_plugins_enabled[i] &&
++				playlist_plugins_as_folder[i];
++
++	return false;
++}
++
+ const PlaylistPlugin *
+ FindPlaylistPluginBySuffix(std::string_view suffix) noexcept
+ {
+--- a/src/db/update/Walk.hxx
++++ b/src/db/update/Walk.hxx
+@@ -5,6 +5,7 @@
+ #define MPD_UPDATE_WALK_HXX
+ 
+ #include "Config.hxx"
++#include "Chrono.hxx"
+ #include "Editor.hxx"
+ #include "config.h"
+ 
+@@ -78,6 +79,17 @@
+ 	 */
+ 	void PurgeDanglingFromPlaylists(Directory &directory) noexcept;
+ 
++	/**
++	 * Of CUE sheets for the same files in one directory, keep only
++	 * the best one.  Returns true if the new #sheet was dropped.
++	 */
++	bool LockDropDuplicateCueSheet(Directory &parent, Directory &sheet) noexcept;
++
++	/**
++	 * The same for sheets already in the database, after a walk.
++	 */
++	void DropDuplicateCueSheets(Directory &directory) noexcept;
++
+ 	void UpdateSongFile2(Directory &directory,
+ 			     std::string_view name, std::string_view suffix,
+ 			     const StorageFileInfo &info) noexcept;
+@@ -124,6 +136,25 @@
+ 				std::string_view name, std::string_view suffix,
+ 				const StorageFileInfo &info) noexcept;
+ 
++	/**
++	 * Expose the CUE sheet embedded in a long song file as the
++	 * virtual directory "NAME.cue", unless a CUE file exists
++	 * next to it.
++	 */
++	void UpdateEmbeddedCue(Directory &directory, std::string_view name,
++			       std::string_view suffix,
++			       const StorageFileInfo &info,
++			       SignedSongTime duration) noexcept;
++
++	/**
++	 * Keep the virtual directory of an unmodified song file.
++	 */
++	void KeepEmbeddedCue(Directory &directory,
++			     std::string_view name) noexcept;
++
++	bool HasExternalCue(const Directory &directory,
++			    std::string_view name) noexcept;
++
+ 	bool UpdateRegularFile(Directory &directory,
+ 			       const char *name, const StorageFileInfo &info) noexcept;
+ 
+--- a/src/db/update/Walk.cxx
++++ b/src/db/update/Walk.cxx
+@@ -532,6 +532,7 @@
+ 		const ScopeDatabaseLock protect;
+ 		root.ClearInPlaylist();
+ 		PurgeDanglingFromPlaylists(root);
++		DropDuplicateCueSheets(root);
+ 	}
+ 
+ 	return modified;
+--- a/src/db/update/Playlist.cxx
++++ b/src/db/update/Playlist.cxx
+@@ -15,13 +15,26 @@
+ #include "playlist/PlaylistRegistry.hxx"
+ #include "playlist/PlaylistStream.hxx"
+ #include "playlist/SongEnumerator.hxx"
++#include "playlist/Features.h"
++#include "decoder/Features.h"
++#ifdef ENABLE_CUE
++#include "playlist/plugins/EmbeddedCuePlaylistPlugin.hxx"
++#endif
++#ifdef ENABLE_FLAC
++#include "playlist/plugins/FlacPlaylistPlugin.hxx"
++#endif
+ #include "storage/FileInfo.hxx"
+ #include "storage/StorageInterface.hxx"
++#include "fs/AllocatedPath.hxx"
+ #include "fs/Traits.hxx"
+ #include "Log.hxx"
++#include "util/StringCompare.hxx"
+ 
+ #include <fmt/core.h>
+ 
++#include <algorithm>
++#include <vector>
++
+ inline void
+ UpdateWalk::UpdatePlaylistFile(Directory &directory,
+ 			       SongEnumerator &contents) noexcept
+@@ -86,6 +99,8 @@
+ 
+ 		if (directory->IsEmpty())
+ 			editor.LockDeleteDirectory(directory);
++		else
++			LockDropDuplicateCueSheet(parent, *directory);
+ 	} catch (...) {
+ 		FmtError(update_domain,
+ 			 "Failed to scan playlist {:?}: {}",
+@@ -103,7 +118,9 @@
+ 	if (plugin == nullptr)
+ 		return false;
+ 
+-	if (GetPlaylistPluginAsFolder(*plugin))
++	/* a plugin without open_stream (e.g. "embcue" claiming a suffix no
++	   decoder handles) cannot read the file as a folder */
++	if (GetPlaylistPluginAsFolder(*plugin) && plugin->open_stream != nullptr)
+ 		UpdatePlaylistFile(directory, name, info, *plugin);
+ 
+ 	PlaylistInfo pi(name, info.mtime);
+@@ -115,6 +132,147 @@
+ 	return true;
+ }
+ 
++/* only long files are probed: a second tag scan of every song would
++   slow down the update */
++static constexpr SignedSongTime embedded_cue_min_duration =
++	SignedSongTime::FromS(600);
++
++static std::string
++EmbeddedCueName(std::string_view name) noexcept
++{
++	return std::string{name} + ".cue";
++}
++
++bool
++UpdateWalk::HasExternalCue(const Directory &directory,
++			   std::string_view name) noexcept
++{
++	const auto dot = name.rfind('.');
++	const std::string candidates[] = {
++		EmbeddedCueName(name),
++		EmbeddedCueName(dot == name.npos ? name : name.substr(0, dot)),
++	};
++
++	for (const auto &i : candidates) {
++		try {
++			const auto info = storage.GetInfo(PathTraitsUTF8::Build(directory.GetPath(), i), true);
++			if (info.IsRegular())
++				return true;
++		} catch (...) {
++		}
++	}
++
++	return false;
++}
++
++static std::unique_ptr<SongEnumerator>
++OpenEmbeddedCue(Storage &storage, const char *uri, std::string_view suffix)
++{
++	const PlaylistPlugin *const plugins[] = {
++#ifdef ENABLE_CUE
++		&embcue_playlist_plugin,
++#endif
++#ifdef ENABLE_FLAC
++		&flac_playlist_plugin,
++#endif
++		nullptr,
++	};
++
++	for (const PlaylistPlugin *const *i = plugins; *i != nullptr; ++i) {
++		const auto &plugin = **i;
++		if (!IsPlaylistPluginEnabledAsFolder(plugin) ||
++		    !plugin.SupportsSuffix(suffix))
++			continue;
++
++		Mutex mutex;
++		std::unique_ptr<SongEnumerator> e;
++		if (plugin.open_uri != nullptr) {
++			const auto path_fs = storage.MapFS(uri);
++			if (path_fs.IsNull())
++				continue;
++			e = plugin.open_uri(path_fs.ToUTF8Throw().c_str(), mutex);
++		} else if (plugin.open_stream != nullptr) {
++			auto is = storage.OpenFile(uri, mutex);
++			LockWaitReady(*is);
++			e = plugin.open_stream(std::move(is));
++		}
++
++		if (e)
++			return e;
++	}
++
++	return nullptr;
++}
++
++void
++UpdateWalk::UpdateEmbeddedCue(Directory &directory, std::string_view name,
++			      std::string_view suffix,
++			      const StorageFileInfo &info,
++			      SignedSongTime duration) noexcept
++{
++	if (duration < embedded_cue_min_duration ||
++	    HasExternalCue(directory, name))
++		return;
++
++	const auto vname = EmbeddedCueName(name);
++	Directory *vdir =
++		LockMakeVirtualDirectoryIfModified(directory, vname, info,
++						   DEVICE_PLAYLIST);
++	if (vdir == nullptr)
++		return;
++
++	const auto uri = PathTraitsUTF8::Build(directory.GetPath(), name);
++
++	try {
++		auto e = OpenEmbeddedCue(storage, uri.c_str(), suffix);
++		unsigned track = 0;
++		while (e) {
++			auto song = e->NextSong();
++			if (!song)
++				break;
++
++			/* the lead-out of a FLAC CUESHEET block */
++			if (!song->GetEndTime().IsZero() &&
++			    song->GetEndTime() <= song->GetStartTime())
++				continue;
++
++			auto db_song = std::make_unique<Song>(std::move(*song),
++							      *vdir);
++			db_song->target = "../" + std::string{name};
++			db_song->filename = fmt::format("track{:04}", ++track);
++
++			const ScopeDatabaseLock protect;
++			vdir->AddSong(std::move(db_song));
++		}
++	} catch (...) {
++		FmtError(update_domain,
++			 "Failed to read embedded CUE sheet of {:?}: {}",
++			 uri, std::current_exception());
++	}
++
++	if (vdir->IsEmpty())
++		editor.LockDeleteDirectory(vdir);
++	else if (!LockDropDuplicateCueSheet(directory, *vdir))
++		FmtNotice(update_domain, "added embedded CUE sheet {}", uri);
++}
++
++void
++UpdateWalk::KeepEmbeddedCue(Directory &directory, std::string_view name) noexcept
++{
++	Directory *vdir;
++	{
++		const ScopeDatabaseLock protect;
++		vdir = directory.FindChild(EmbeddedCueName(name));
++	}
++
++	if (vdir == nullptr || vdir->device != DEVICE_PLAYLIST ||
++	    HasExternalCue(directory, name))
++		return;
++
++	const ScopeDatabaseLock protect;
++	vdir->mark = true;
++}
++
+ void
+ UpdateWalk::PurgeDanglingFromPlaylists(Directory &directory) noexcept
+ {
+@@ -144,3 +302,117 @@
+ 		}
+ 	});
+ }
++
++static std::string_view
++StemOf(std::string_view name) noexcept
++{
++	name = name.substr(name.rfind('/') + 1);
++	const auto dot = name.rfind('.');
++	return dot == name.npos || dot == 0 ? name : name.substr(0, dot);
++}
++
++static std::size_t
++NonAsciiBytes(const Directory &sheet) noexcept
++{
++	std::size_t n = 0;
++	for (const auto &song : sheet.songs)
++		for (const auto &item : song.tag)
++			for (const char *p = item.value; *p != 0; ++p)
++				n += static_cast<unsigned char>(*p) >= 0x80;
++	return n;
++}
++
++static bool
++NamedLikeTarget(const Directory &sheet) noexcept
++{
++	const auto stem = StemOf(sheet.GetName());
++	for (const auto &song : sheet.songs) {
++		const std::string_view target{song.target};
++		const auto base = target.substr(target.rfind('/') + 1);
++		if (StringIsEqualIgnoreCase(stem, StemOf(base)) ||
++		    StringIsEqualIgnoreCase(stem, base))
++			return true;
++	}
++	return false;
++}
++
++/* does sheet "a" play every file of sheet "b"? */
++static bool
++CoversTargets(const Directory &a, const Directory &b) noexcept
++{
++	bool any = false;
++	for (const auto &song : b.songs) {
++		if (song.target.empty())
++			continue;
++		any = true;
++		const bool found = std::any_of(a.songs.begin(), a.songs.end(),
++					       [&](const Song &other){
++						       return other.target == song.target;
++					       });
++		if (!found)
++			return false;
++	}
++	return any;
++}
++
++/* other encodings lose accents, so prefer more non-ASCII text, then
++   the sheet named like its file */
++static bool
++IsBetterCueSheet(const Directory &a, const Directory &b) noexcept
++{
++	const auto na = NonAsciiBytes(a), nb = NonAsciiBytes(b);
++	if (na != nb)
++		return na > nb;
++	const bool la = NamedLikeTarget(a), lb = NamedLikeTarget(b);
++	if (la != lb)
++		return la;
++	return a.GetName() < b.GetName();
++}
++
++static bool
++IsDuplicateCueSheet(const Directory &parent, const Directory &sheet) noexcept
++{
++	for (const Directory &other : parent.children)
++		if (&other != &sheet && other.IsPlaylist() && !other.IsEmpty() &&
++		    CoversTargets(other, sheet) && IsBetterCueSheet(other, sheet))
++			return true;
++	return false;
++}
++
++bool
++UpdateWalk::LockDropDuplicateCueSheet(Directory &parent, Directory &sheet) noexcept
++{
++	bool duplicate;
++	{
++		const ScopeDatabaseLock protect;
++		duplicate = IsDuplicateCueSheet(parent, sheet);
++	}
++
++	if (duplicate) {
++		FmtNotice(update_domain,
++			  "ignoring CUE sheet {}: another sheet has its files",
++			  sheet.GetPath());
++		editor.LockDeleteDirectory(&sheet);
++	}
++	return duplicate;
++}
++
++void
++UpdateWalk::DropDuplicateCueSheets(Directory &directory) noexcept
++{
++	std::vector<Directory *> duplicates;
++	for (Directory &child : directory.children) {
++		if (!child.IsPlaylist())
++			DropDuplicateCueSheets(child);
++		else if (!child.IsEmpty() && IsDuplicateCueSheet(directory, child))
++			duplicates.push_back(&child);
++	}
++
++	for (Directory *sheet : duplicates) {
++		FmtNotice(update_domain,
++			  "ignoring CUE sheet {}: another sheet has its files",
++			  sheet->GetPath());
++		editor.DeleteDirectory(sheet);
++		modified = true;
++	}
++}
+--- a/src/db/update/UpdateSong.cxx
++++ b/src/db/update/UpdateSong.cxx
+@@ -52,6 +52,7 @@
+ 
+ 		new_song->mark = true;
+ 		new_song->added = std::chrono::system_clock::now();
++		const auto duration = new_song->tag.duration;
+ 
+ 		{
+ 			const ScopeDatabaseLock protect;
+@@ -61,12 +62,15 @@
+ 		modified = true;
+ 		FmtNotice(update_domain, "added {}/{}",
+ 			  directory.GetPath(), name);
++		UpdateEmbeddedCue(directory, name, suffix, info, duration);
+ 	} else if (info.mtime != song->mtime || walk_discard) {
+ 		FmtNotice(update_domain, "updating {}/{}",
+ 			  directory.GetPath(), name);
+-		if (song->UpdateFile(storage, info))
++		if (song->UpdateFile(storage, info)) {
+ 			song->mark = true;
+-		else
++			UpdateEmbeddedCue(directory, name, suffix, info,
++					  song->tag.duration);
++		} else
+ 			FmtDebug(update_domain,
+ 				 "deleting unrecognized file {}/{}",
+ 				 directory.GetPath(), name);
+@@ -75,6 +79,7 @@
+ 	} else {
+ 		/* not modified */
+ 		song->mark = true;
++		KeepEmbeddedCue(directory, name);
+ 	}
+ } catch (...) {
+ 	FmtError(update_domain,

@@ -76,7 +76,7 @@ static void row(void *ctx, int idx, struct vrow *r)
 		return;
 	e = &dl(f)->v[idx];
 	r->icon = e->dir ? LV_SYMBOL_DIRECTORY : LV_SYMBOL_AUDIO;
-	snprintf(r->text, sizeof(r->text), "%s", e->name);
+	snprintf(r->text, sizeof(r->text), "%s", e->label ? e->label : e->name);
 	if (!e->dir && f->playing[0]) {
 		full_path(f, idx, full, sizeof(full));
 		r->active = !strcmp(full, f->playing);
@@ -255,7 +255,8 @@ static void on_update(uint32_t evs, void *ctx)
 		update_playing(f);
 		vlist_refresh(f->list);
 	}
-	if (evs & EV_MOUNT) {
+	if (evs & (EV_MOUNT | EV_DB)) {
+		save_pos(f);
 		fsdir_invalidate();
 		load(f, f->path, NULL);
 	}
@@ -392,12 +393,10 @@ static void menu_picked(int idx, void *ctx)
 		break;
 	case M_GOTO_PLAYING:
 		if (f->playing[0]) {
-			char *dir = strdup(f->playing), *slash = strrchr(dir, '/');
-			if (slash) {
-				*slash = 0;
-				enter(f, dir, slash + 1);
-			}
-			free(dir);
+			char dir[2048];
+			const char *name = fsdir_split(f->playing, dir, sizeof(dir));
+			if (name)
+				enter(f, dir, name);
 		}
 		break;
 	}
@@ -433,8 +432,8 @@ static void open_menu(struct folders *f, const char *path, bool dir, int idx)
 		ADD(M_GOTO_PLAYING, "Go to playing track");
 	ADD(M_INFO, "Path");
 #undef ADD
-	const char *slash = strrchr(path, '/');
-	ui_menu(idx < 0 && !strcmp(path, root()) ? "SD card" : slash ? slash + 1 : path, items, n, menu_picked, m);
+	const char *slash = strrchr(path, '/'), *label = idx >= 0 ? dl(f)->v[idx].label : NULL;
+	ui_menu(idx < 0 && !strcmp(path, root()) ? "SD card" : label ? label : slash ? slash + 1 : path, items, n, menu_picked, m);
 }
 
 static void click(void *ctx, int idx)
@@ -516,7 +515,7 @@ static lv_obj_t *create(void *arg)
 	lv_obj_set_pos(f->list, 0, CONTENT_Y);
 	update_playing(f);
 	load(f, start, select[0] ? select : NULL);
-	app_listen(f->scr, EV_UPDATE | EV_SONG | EV_MOUNT, on_update, f);
+	app_listen(f->scr, EV_UPDATE | EV_SONG | EV_MOUNT | EV_DB, on_update, f);
 	lv_obj_add_event_cb(f->scr, on_delete, LV_EVENT_DELETE, f);
 	return f->scr;
 }
@@ -551,14 +550,13 @@ const struct screen_ops scr_folders = { .name = "folders", .create = create, .ba
 
 void folders_open_uri(const char *uri)
 {
-	char *path = uri[0] ? mpdc_path_for_uri(uri) : NULL, *slash;
+	char *path = uri[0] ? mpdc_path_for_uri(uri) : NULL, dir[2048];
+	const char *name;
 
 	if (!path)
 		return;
-	slash = strrchr(path, '/');
-	if (slash) {
-		*slash = 0;
-		folders_open_at(path, slash + 1);
-	}
+	name = fsdir_split(path, dir, sizeof(dir));
+	if (name)
+		folders_open_at(dir, name);
 	free(path);
 }

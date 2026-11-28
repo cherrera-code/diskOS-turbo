@@ -87,6 +87,11 @@ const struct set_def set_defs[] = {
 	E("lib.artist_tag", "albumartist", "artist=Artist|albumartist=Album artist", "library", "Artist list by"),
 	E("lib.playlist_sort", "folder", "folder=Folder order|tags=Tags (disc, track)", "library", "New playlist order"),
 	B("lib.hidden", "0", "library", "Show hidden files"),
+	E("lib.cue_charset", "auto",
+	  "auto=Auto (Western or Cyrillic)|CP1252=Western|CP1250=Central European|CP1251=Cyrillic|KOI8-R=Cyrillic (KOI8-R)|"
+	  "CP1253=Greek|CP1254=Turkish|CP1257=Baltic|GBK=Chinese (simplified)|BIG5=Chinese (traditional)|CP932=Japanese|"
+	  "CP949=Korean",
+	  "library", "CUE sheet encoding"),
 
 	E("power.battery", "balanced", PROFILES, "power", "Profile on battery"),
 	E("power.charger", "performance", PROFILES, "power", "Profile on charger"),

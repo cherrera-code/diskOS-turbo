@@ -199,7 +199,8 @@ void mpdc_refresh(void)
 	app.mpd.single = mpd_status_get_single_state(s) != MPD_SINGLE_OFF;
 	app.mpd.consume = mpd_status_get_consume(s);
 	app.mpd.kbps = mpd_status_get_kbit_rate(s);
-	app.mpd.updating = mpd_status_get_update_id(s) != 0;
+	app.mpd.update_id = mpd_status_get_update_id(s);
+	app.mpd.updating = app.mpd.update_id != 0;
 	af = mpd_status_get_audio_format(s);
 	app.mpd.rate = af ? af->sample_rate : 0;
 	app.mpd.bits = af ? af->bits : 0;
@@ -536,6 +537,99 @@ int mpdc_resolve(const char *dir, char *const *names, int n, char ***uris_out)
 	free(rel);
 	*uris_out = uris;
 	return missing;
+}
+
+static int recv_values(struct mpd_connection *c, const char *key, const char *what, char ***out)
+{
+	struct mpd_pair *p;
+	char **v = NULL;
+	int n = 0, cap = 0;
+
+	while ((p = mpd_recv_pair_named(c, key))) {
+		if (n == cap) {
+			cap = cap ? cap * 2 : 16;
+			v = realloc(v, cap * sizeof(char *));
+		}
+		v[n++] = strdup(p->value);
+		mpd_return_pair(c, p);
+	}
+	if (!mpdc_check(what)) {
+		for (int i = 0; i < n; i++)
+			free(v[i]);
+		free(v);
+		*out = NULL;
+		return -1;
+	}
+	*out = v;
+	return n;
+}
+
+int mpdc_subdirs(const char *rel, char ***names)
+{
+	struct mpd_connection *c = app.mpd.connected ? mpdc() : NULL;
+	int n;
+
+	*names = NULL;
+	if (!c || !mpd_send_command(c, "lsinfo", rel, NULL))
+		return -1;
+	n = recv_values(c, "directory", "lsinfo", names);
+	for (int i = 0; i < n; i++) {
+		const char *slash = strrchr((*names)[i], '/');
+		if (slash)
+			memmove((*names)[i], slash + 1, strlen(slash));
+	}
+	return n;
+}
+
+int mpdc_playlist_files(const char *uri, char ***uris)
+{
+	struct mpd_connection *c = app.mpd.connected ? mpdc() : NULL;
+
+	*uris = NULL;
+	if (!c || !mpd_send_command(c, "listplaylist", uri, NULL))
+		return -1;
+	return recv_values(c, "file", "listplaylist", uris);
+}
+
+int mpdc_dir_tracks(const char *rel, char ***names, char ***labels)
+{
+	struct mpd_connection *c = app.mpd.connected ? mpdc() : NULL;
+	struct mpd_song *s;
+	int n = 0, cap = 0;
+
+	*names = *labels = NULL;
+	if (!c || !mpd_send_list_meta(c, rel))
+		return -1;
+	while ((s = mpd_recv_song(c))) {
+		const char *uri = mpd_song_get_uri(s), *slash = strrchr(uri, '/');
+		const char *title = mpd_song_get_tag(s, MPD_TAG_TITLE, 0), *track = mpd_song_get_tag(s, MPD_TAG_TRACK, 0);
+		char label[600];
+		int nr = track ? atoi(track) : 0;
+
+		if (nr > 0)
+			snprintf(label, sizeof(label), "%02d. %s", nr, title ? title : "");
+		else
+			snprintf(label, sizeof(label), "%s", title ? title : slash ? slash + 1 : uri);
+		if (n == cap) {
+			cap = cap ? cap * 2 : 16;
+			*names = realloc(*names, cap * sizeof(char *));
+			*labels = realloc(*labels, cap * sizeof(char *));
+		}
+		(*names)[n] = strdup(slash ? slash + 1 : uri);
+		(*labels)[n++] = strdup(label);
+		mpd_song_free(s);
+	}
+	if (!mpdc_check("lsinfo")) {
+		for (int i = 0; i < n; i++) {
+			free((*names)[i]);
+			free((*labels)[i]);
+		}
+		free(*names);
+		free(*labels);
+		*names = *labels = NULL;
+		return -1;
+	}
+	return n;
 }
 
 void mpdc_update(const char *abs_dir)

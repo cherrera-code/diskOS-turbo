@@ -76,6 +76,20 @@ static const char db[] = "info_begin\n"
 			 "Time: 0.0004\n"
 			 "song_end\n";
 
+static const char cue_db[] = "info_begin\nformat: 2\ninfo_end\n"
+			     "directory: A\nbegin: A\n"
+			     "directory: x.cue\ntype: playlist\nmtime: 9\nbegin: A/x.cue\n"
+			     "song_begin: track0001\nTarget: ../x.flac\nRange: 0-1500\nTrack: 1\nTitle: One\nsong_end\n"
+			     "song_begin: track0002\nTarget: ../x.flac\nRange: 1500-\nTrack: 2\nTitle: Two\nArtist: Guest\nsong_end\n"
+			     "end: A/x.cue\n"
+			     "song_begin: x.flac\nTime: 4.000\nArtist: Band\nFormat: 96000:24:2\nInPlaylist: yes\nadded: 7\nsong_end\n"
+			     "song_begin: y.mp3\nsong_end\n"
+			     "end: A\n"
+			     "directory: z.cue\ntype: playlist\nbegin: z.cue\n"
+			     "song_begin: track0001\nTarget: ../z.wav\nRange: 0-2000\nsong_end\n"
+			     "end: z.cue\n"
+			     "song_begin: z.wav\nTitle: Whole\nInPlaylist: yes\nsong_end\n";
+
 int main(void)
 {
 	struct got g;
@@ -95,6 +109,16 @@ int main(void)
 	CHECK(g.added[0] == 0 && !strcmp(g.format[0], "(null)"));
 	CHECK(!strcmp(g.uri[3], "root.ogg"));
 	CHECK(g.dur[3] == 0);
+
+	CHECK(parse(cue_db, &g) == 4);
+	CHECK(!strcmp(g.uri[0], "A/y.mp3"));
+	CHECK(!strcmp(g.uri[1], "A/x.cue/track0001"));
+	CHECK(!strcmp(g.title[1], "One") && !strcmp(g.artist[1], "Band"));
+	CHECK(!strcmp(g.format[1], "96000:24:2") && g.added[1] == 7 && g.dur[1] == 1500);
+	CHECK(!strcmp(g.uri[2], "A/x.cue/track0002"));
+	CHECK(!strcmp(g.artist[2], "Guest") && g.dur[2] == 2500);
+	CHECK(!strcmp(g.uri[3], "z.cue/track0001"));
+	CHECK(!strcmp(g.title[3], "Whole") && g.dur[3] == 2000);
 
 	CHECK(parse("\x1f\x8b\x08", &g) == -1);
 	CHECK(parse("info_begin\nformat: 1\ninfo_end\n", &g) == -1);
