@@ -389,10 +389,15 @@ static lv_obj_t *wifi_create(void *arg)
 const struct screen_ops scr_wifi = { .name = "wifi", .create = wifi_create };
 
 struct dev {
-	char mac[24], name[128];
+	char mac[24], name[128], codec[16], codec_pref[16], codecs[64];
 	bool paired, connected, audio;
 	int rssi, battery;
 };
+
+enum bt_act { BT_CONNECT, BT_CODEC, BT_FORGET, BT_DETAILS };
+
+static const char *const codecs[] = { "aptX-HD", "aptX", "AAC", "Opus", "SBC" };
+#define NCODECS (sizeof(codecs) / sizeof(codecs[0]))
 
 struct bt {
 	lv_obj_t *scr, *list;
@@ -402,7 +407,14 @@ struct bt {
 	bool present, powered, discovering;
 	char address[24];
 	int target;
+	enum bt_act acts[4];
+	const char *codec_opts[1 + NCODECS];
 };
+
+static const char *codec_label(const char *c)
+{
+	return !strcmp(c, "aptX-HD") ? "aptX HD" : !strcmp(c, "auto") ? "Best available" : c;
+}
 
 static void bt_load(struct bt *b)
 {
@@ -428,6 +440,10 @@ static void bt_load(struct bt *b)
 			d->audio = kv_get_int(line, "audio", 0);
 			d->rssi = kv_get_int(line, "rssi", 0);
 			d->battery = kv_get_int(line, "battery", -1);
+			kv_get(line, "codec", d->codec, sizeof(d->codec));
+			if (!kv_get(line, "codec_pref", d->codec_pref, sizeof(d->codec_pref)))
+				snprintf(d->codec_pref, sizeof(d->codec_pref), "auto");
+			kv_get(line, "codecs", d->codecs, sizeof(d->codecs));
 		}
 	}
 	free(r);
@@ -481,11 +497,12 @@ static void bt_row(void *ctx, int idx, struct vrow *r)
 	r->icon = LV_SYMBOL_BLUETOOTH;
 	r->active = d->connected;
 	snprintf(r->text, sizeof(r->text), "%s", d->name);
-	if (d->connected && d->battery >= 0)
-		snprintf(r->sub, sizeof(r->sub), "Connected · battery %d%%", d->battery);
-	else if (d->connected)
-		snprintf(r->sub, sizeof(r->sub), "Connected");
-	else if (d->paired)
+	if (d->connected) {
+		char bat[24] = "";
+		if (d->battery >= 0)
+			snprintf(bat, sizeof(bat), " · battery %d%%", d->battery);
+		snprintf(r->sub, sizeof(r->sub), "Connected%s%s%s", d->codec[0] ? " · " : "", codec_label(d->codec), bat);
+	} else if (d->paired)
 		snprintf(r->sub, sizeof(r->sub), "Paired · tap to connect");
 	else
 		snprintf(r->sub, sizeof(r->sub), "Tap to pair");
@@ -512,15 +529,62 @@ static void bt_forget(void *ctx)
 static void bt_details(struct bt *b)
 {
 	struct dev *d = &b->v[b->target];
-	char buf[600], bat[16] = "unknown", rssi[16] = "—";
+	char buf[700], bat[16] = "unknown", rssi[16] = "—";
 
 	if (d->battery >= 0)
 		snprintf(bat, sizeof(bat), "%d %%", d->battery);
 	if (d->rssi)
 		snprintf(rssi, sizeof(rssi), "%d dBm", d->rssi);
-	snprintf(buf, sizeof(buf), "Name: %s\nAddress: %s\nPaired: %s\nConnected: %s\nAudio output: %s\nBattery: %s\nSignal: %s", d->name,
-		 d->mac, d->paired ? "yes" : "no", d->connected ? "yes" : "no", d->audio ? "yes" : "no", bat, rssi);
+	snprintf(buf, sizeof(buf),
+		 "Name: %s\nAddress: %s\nPaired: %s\nConnected: %s\nAudio output: %s\nCodec: %s\nCodec setting: %s\nBattery: %s\nSignal: %s",
+		 d->name, d->mac, d->paired ? "yes" : "no", d->connected ? "yes" : "no", d->audio ? "yes" : "no",
+		 d->codec[0] ? codec_label(d->codec) : "—", codec_label(d->codec_pref), bat, rssi);
 	ui_info("Device", buf);
+}
+
+static bool codec_offered(const struct dev *d, const char *name)
+{
+	char list[sizeof(d->codecs) + 2], item[24];
+
+	if (!d->connected || !d->codecs[0])
+		return true;
+	snprintf(list, sizeof(list), ",%s,", d->codecs);
+	snprintf(item, sizeof(item), ",%s,", name);
+	return strstr(list, item) != NULL;
+}
+
+static void bt_codec_picked(int choice, void *ctx)
+{
+	struct bt *b = ctx;
+	struct dev *d;
+	char cmd[96];
+
+	if (b->target < 0 || b->target >= b->n)
+		return;
+	d = &b->v[b->target];
+	snprintf(cmd, sizeof(cmd), "bt codec %s %s", d->mac, b->codec_opts[choice]);
+	send_simple(cmd);
+	if (!d->connected)
+		ui_toast("Used at the next connection");
+	bt_refresh(b);
+}
+
+static void bt_codec_menu(struct bt *b)
+{
+	struct dev *d = &b->v[b->target];
+	const char *labels[1 + NCODECS];
+	int n = 0, sel = 0;
+
+	b->codec_opts[n++] = "auto";
+	for (size_t i = 0; i < NCODECS; i++)
+		if (codec_offered(d, codecs[i]))
+			b->codec_opts[n++] = codecs[i];
+	for (int i = 0; i < n; i++) {
+		labels[i] = codec_label(b->codec_opts[i]);
+		if (!strcmp(b->codec_opts[i], d->codec_pref))
+			sel = i;
+	}
+	ui_pick("Codec", labels, n, sel, bt_codec_picked, b);
 }
 
 static void bt_item_picked(int choice, void *ctx)
@@ -531,17 +595,17 @@ static void bt_item_picked(int choice, void *ctx)
 	if (b->target < 0 || b->target >= b->n)
 		return;
 	d = &b->v[b->target];
-	switch (choice) {
-	case 0:
+	switch (b->acts[choice]) {
+	case BT_CONNECT:
 		bt_do(b, d->connected ? "disconnect" : d->paired ? "connect" : "pair");
 		break;
-	case 1:
-		if (d->paired)
-			ui_confirm("Forget this device?", "Forget", bt_forget, b);
-		else
-			bt_details(b);
+	case BT_CODEC:
+		bt_codec_menu(b);
 		break;
-	case 2:
+	case BT_FORGET:
+		ui_confirm("Forget this device?", "Forget", bt_forget, b);
+		break;
+	case BT_DETAILS:
 		bt_details(b);
 		break;
 	}
@@ -551,16 +615,26 @@ static void bt_hold(void *ctx, int idx)
 {
 	struct bt *b = ctx;
 	struct dev *d;
-	const char *items[3];
+	const char *items[4];
+	char codec[48];
 	int n = 0;
 
 	if (idx == 0)
 		return;
 	b->target = idx - 1;
 	d = &b->v[b->target];
+	b->acts[n] = BT_CONNECT;
 	items[n++] = d->connected ? "Disconnect" : d->paired ? "Connect" : "Pair and connect";
-	if (d->paired)
+	if (d->paired && d->audio) {
+		snprintf(codec, sizeof(codec), "Codec: %s", codec_label(d->codec_pref));
+		b->acts[n] = BT_CODEC;
+		items[n++] = codec;
+	}
+	if (d->paired) {
+		b->acts[n] = BT_FORGET;
 		items[n++] = "Forget";
+	}
+	b->acts[n] = BT_DETAILS;
 	items[n++] = "Details";
 	ui_menu(d->name, items, n, bt_item_picked, b);
 }

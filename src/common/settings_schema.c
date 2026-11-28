@@ -134,6 +134,7 @@ const struct set_def set_defs[] = {
 	B("bt.enabled", "0", "bluetooth", "Bluetooth"),
 	B("bt.autoreconnect", "1", "bluetooth", "Reconnect automatically"),
 	B("bt.battery", "1", "bluetooth", "Headphone battery"),
+	E("bt.sbc_quality", "high", "high=High (345 kbps)|xq=XQ (452 kbps)|xq+=XQ+ (551 kbps)", "bluetooth", "SBC quality"),
 };
 
 const int set_ndefs = sizeof(set_defs) / sizeof(set_defs[0]);

@@ -56,6 +56,7 @@ struct sysstate {
 	bool out_bt;
 	char bt_dev[64];
 	char bt_name[64];
+	char bt_codec[16];
 	int bt_bat;
 	bool usb, mode_always;
 	int uac_rate;

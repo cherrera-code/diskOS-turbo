@@ -32,6 +32,7 @@ struct sys {
 	int outputs_enabled;
 	char bt_dev[24];
 	char bt_name[64];
+	char bt_codec[16];
 	int bt_bat;
 	int sleep_left_s;
 	bool shutting_down;
@@ -81,7 +82,7 @@ bool library_mounted(void);
 void hw_init(void);
 void bt_init(void);
 void bt_play_state(void);
-int bt_command(const char *verb, const char *mac, struct kvbuf *out, char *err, size_t errlen);
+int bt_command(const char *verb, const char *mac, const char *arg, struct kvbuf *out, char *err, size_t errlen);
 int wifi_command(const char *verb, const char *ssid, const char *pass, bool hidden, struct kvbuf *out, char *err, size_t errlen);
 void wifi_psk(const char *pass, const char *ssid, char out[65]);
 int hw_request(const char *cmd, char *reply, size_t len);

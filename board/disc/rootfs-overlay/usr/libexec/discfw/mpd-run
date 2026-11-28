@@ -1,7 +1,7 @@
 #!/bin/sh
 # Writes /run/mpd.conf from discfw settings and runs MPD in the foreground (inittab respawns it). Sleeps in the USB
 # storage and USB DAC modes, waits while /run/mpd.hold exists (library reset); moves a database aside that crashed MPD
-# 3 times in a minute.
+# 3 times in a minute (killed by a signal other than HUP/INT/TERM, so restarts on purpose don't count).
 S=/usr/data/discfw
 DB=$S/mpd/database
 H=/run/mpd.hold
@@ -17,7 +17,6 @@ if [ "$recent" -ge 3 ] && [ -e $DB ]; then
 	mv -f $DB $DB.bad
 	: > $L
 fi
-echo "$now" >> $L
 
 cfg() { discfw cfg "$1"; }
 pw=$(cfg net.mpd_password)
@@ -93,4 +92,6 @@ audio_output {
 CONF
 } > $C.new && mv -f $C.new $C
 
-exec /usr/bin/mpd --no-daemon $C
+/usr/bin/mpd --no-daemon $C
+rc=$?
+case $rc in 129 | 130 | 143) ;; *) [ $rc -gt 128 ] && cut -d. -f1 /proc/uptime >> $L ;; esac

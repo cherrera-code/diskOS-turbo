@@ -85,9 +85,9 @@ These settings are shown but **do nothing yet**: `time.ntp`, `audio.pause_bt_los
 - On the player: Settings → Bluetooth → Devices. Search, pair (then trust and connect), connect, disconnect, forget.
 - Headphone battery: shown in the status bar, on the lock screen and in the device list, with a warning at 20 %. Headphones report it over the hands-free link (HFP), so with `bt.battery` on (default) bluez-alsa also runs as an HFP audio gateway; the player itself never opens a call audio channel. Turn it off for A2DP only.
 - Pairing is accepted only within 35 s after you start it on the player.
-- Codecs: SBC, aptX, aptX HD (bluez-alsa). When headphones connect, MPD switches to them; when they disconnect, playback pauses, so no sound comes out of the jack by surprise. Paired headphones reconnect by themselves.
+- Codecs: SBC, AAC (FDK AAC, 220 kbps), aptX, aptX HD, Opus (bluez-alsa). Each headset uses "Best available" (aptX HD, then aptX, then AAC, then SBC) unless you pick a codec in its menu (hold it in Devices → Codec); the menu lists what the connected headset supports. A change applies at once: playback pauses for about a second while the link reconfigures, then resumes. The choice is kept per headset (`bt.codec.<MAC>` in `state`), and the headset reconnects with the codec it used last. `bt.sbc_quality`: High (default, 345 kbps), XQ (452 kbps) or XQ+ (551 kbps, not every headset takes it); changing it restarts Bluetooth. When headphones connect, MPD switches to them; when they disconnect, playback pauses, so no sound comes out of the jack by surprise. Paired headphones reconnect by themselves.
 - From the PC over USB: `scripts/disc-bt on | off | scan [SECS] | pair MAC | connect MAC | disconnect [MAC] | forget MAC | list | status`.
-- On the player: `discfw bt list | scan [SECS] | pair|connect|disconnect|forget MAC`.
+- On the player: `discfw bt list | scan [SECS] | pair|connect|disconnect|forget MAC | codec MAC auto|SBC|AAC|aptX|aptX-HD|Opus`.
 - Headphone buttons (AVRCP): play, pause, next and previous track. discsys registers with BlueZ as a media player (`Media1.RegisterPlayer`), so no `uinput` is needed.
 
 ## USB storage and USB DAC

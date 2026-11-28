@@ -100,9 +100,10 @@ static void parse_bat(const char *line)
 	app_notify(EV_BAT);
 }
 
-static void parse_bt(const char *line, const char *name_key, const char *bat_key)
+static void parse_bt(const char *line, const char *name_key, const char *bat_key, const char *codec_key)
 {
 	kv_get(line, name_key, app.sys.bt_name, sizeof(app.sys.bt_name));
+	kv_get(line, codec_key, app.sys.bt_codec, sizeof(app.sys.bt_codec));
 	app.sys.bt_bat = kv_get_int(line, bat_key, -1);
 }
 
@@ -136,7 +137,7 @@ static void on_line(struct lconn *c, char *line, void *arg)
 		kv_get(line, "out", v, sizeof(v));
 		app.sys.out_bt = !strcmp(v, "bt");
 		kv_get(line, "btdev", app.sys.bt_dev, sizeof(app.sys.bt_dev));
-		parse_bt(line, "btname", "btbat");
+		parse_bt(line, "btname", "btbat", "btcodec");
 		app.sys.usb = kv_get_int(line, "usb", 0);
 		app.sys.mode_always = kv_get_int(line, "always", 0);
 		app.sys.uac_rate = kv_get_int(line, "uacrate", 0);
@@ -152,7 +153,7 @@ static void on_line(struct lconn *c, char *line, void *arg)
 	} else if (!strcmp(tag, "!bat")) {
 		parse_bat(line);
 	} else if (!strcmp(tag, "!bt")) {
-		parse_bt(line, "name", "battery");
+		parse_bt(line, "name", "battery", "codec");
 		app_notify(EV_SYS);
 	} else if (!strcmp(tag, "!mode")) {
 		app.sys.usb = kv_get_int(line, "usb", 0);

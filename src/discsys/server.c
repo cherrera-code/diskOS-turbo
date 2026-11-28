@@ -93,6 +93,7 @@ static void snapshot(struct client *cl, const char *tag)
 	kv_str(&b, "btdev", sys.bt_dev);
 	kv_str(&b, "btname", sys.bt_name);
 	kv_int(&b, "btbat", sys.bt_bat);
+	kv_str(&b, "btcodec", sys.bt_codec);
 	kv_str(&b, "mode", mode_name());
 	kv_int(&b, "usb", mode_usb());
 	kv_int(&b, "always", sys.mode_always);
@@ -228,7 +229,7 @@ static void handle(struct client *cl, char *line)
 			g_error_free(e);
 		}
 	} else if (!strcmp(cmd, "wifi") || !strcmp(cmd, "bt")) {
-		char ssid[160] = "", pass[160] = "", mac[32] = "", e[160] = "";
+		char ssid[160] = "", pass[160] = "", mac[32] = "", arg[32] = "", e[160] = "";
 		struct kvbuf out;
 		int r;
 		kv_get(line, "ssid", ssid, sizeof(ssid));
@@ -236,8 +237,9 @@ static void handle(struct client *cl, char *line)
 		kv_get(line, "mac", mac, sizeof(mac));
 		if (!mac[0])
 			kv_word(line, 2, mac, sizeof(mac));
+		kv_word(line, 3, arg, sizeof(arg));
 		kv_init(&out);
-		r = cmd[0] == 'w' ? wifi_command(a1, ssid, pass, kv_get_int(line, "hidden", 0), &out, e, sizeof(e)) : bt_command(a1, mac, &out, e, sizeof(e));
+		r = cmd[0] == 'w' ? wifi_command(a1, ssid, pass, kv_get_int(line, "hidden", 0), &out, e, sizeof(e)) : bt_command(a1, mac, arg, &out, e, sizeof(e));
 		if (out.s)
 			lc_puts(&cl->c, out.s);
 		kv_free(&out);
