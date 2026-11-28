@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <linux/i2c-dev.h>
 #include <linux/i2c.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/ioctl.h>
@@ -24,6 +25,9 @@
 #define REG_STATUS 0x08
 #define PG_STAT 0x04
 #define TEMP_HYST 30
+#define GAUGE_ADDR 0x64
+#define GAUGE_CURRENT 0x0e
+#define GAUGE_COUNT_UA 160
 
 static const char *const stage_names[] = { "none", "pre", "fast", "done" };
 static const char *const vbus_names[] = { "none", "sdp", "adapter", "3", "4", "5", "6", "otg" };
@@ -52,6 +56,20 @@ static int reg_write(int reg, int v)
 {
 	union i2c_smbus_data d = { .byte = v };
 	return reg_rw(I2C_SMBUS_WRITE, reg, &d);
+}
+
+static int gauge_ma(void)
+{
+	uint8_t reg = GAUGE_CURRENT, v[2];
+	struct i2c_msg m[2] = {
+		{ .addr = GAUGE_ADDR, .len = 1, .buf = &reg },
+		{ .addr = GAUGE_ADDR, .flags = I2C_M_RD, .len = 2, .buf = v },
+	};
+	struct i2c_rdwr_ioctl_data d = { .msgs = m, .nmsgs = 2 };
+
+	if (i2c < 0 || ioctl(i2c, I2C_RDWR, &d) < 0)
+		return 0;
+	return (int16_t)(v[0] << 8 | v[1]) * GAUGE_COUNT_UA / 1000;
 }
 
 static int read_int(const char *path, int fallback)
@@ -130,7 +148,7 @@ bool power_tick(void)
 
 	bat.cap = read_int(GAUGE "capacity", -1);
 	bat.mv = read_int(GAUGE "voltage_now", 0) / 1000;
-	bat.ma = read_int(GAUGE "current_now", 0) / 1000;
+	bat.ma = gauge_ma();
 	bat.temp = read_int(GAUGE "temp", 0);
 	ctrl = reg_read(REG_CTRL);
 	status = reg_read(REG_STATUS);

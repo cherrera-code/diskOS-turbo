@@ -6,6 +6,7 @@ discfw runs on FiiO's Linux 4.4.94 kernel from firmware V2.57 (`xImage`, SHA-256
 
 - `4.4.94 SMP PREEMPT`, HZ = 100, built with Ingenic's toolchain (gcc 7.2). Module vermagic `4.4.94 SMP preempt mod_unload MIPS32_R2 32BIT`, no module versions.
 - No swap (no `CONFIG_SWAP`, so no zram), no kexec, no initrd, no IPv6, no cpufreq, no cpuidle.
+- The CPU clock can be set from user space, but lowering it saves nothing. The kernel never writes CPCCR (0x10000000), and timekeeping runs on the 24 MHz OST (`jz_clocksource`, 12 MHz clock events). The divider change works through `/dev/mem`: write the new CDIV (bits 3:0) and L2CDIV (bits 7:4) with CE bit 22 set, wait until CPCSR (0x100000D4) bit 0 clears, then write the same value without CE. CPU = APLL/n; L2 = CPU/2 above 750 MHz, otherwise L2 = CPU. Stock 0x9A094410 = 1200 MHz; low byte 0x11 = 600, 0x33 = 300, 0x55 = 200 MHz. Measured on battery (Wi-Fi on, screen off): idle −17.2 mA and playing −23 mA at every rate from 200 to 1200 MHz, within noise. `wait` already stops the idle core. discfw leaves the CPU at 1.2 GHz.
 - Built in: squashfs (LZO), UBIFS, FiiO's exFAT driver, vfat, configfs USB gadget (ACM, mass storage, UAC2), Bluetooth (`btbcm`, `hci_uart`), `cfg80211`.
 - The RTC (32.768 kHz crystal) keeps counting while the player is off. FiiO's driver initializes it on the first open of `/dev/rtc0` and resets it to 2020-03-01 unless its marker (`HSPR` = `RTCV`) and divider are set; it keeps Unix time in UTC. Like stock, discfw reads it at boot (`hwclock -s`) and writes it after an NTP sync and at shutdown.
 - Kernel messages go to UART3 (`ttyS3`, 115200 baud). The kernel restarts 10 seconds after a panic.
@@ -120,7 +121,9 @@ Stock firmware has an 80 % "charging optimization" that stops at 80 % and starts
 
 ## Fuel gauge: CW2217
 
-`/sys/class/power_supply/cw221X-bat/`: `capacity` (%), `voltage_now` (µV), `current_now` (µA; 0 at 100 % on USB), `temp` (0.1 °C), `cycle_count`, `health`. There is no `status` or `online` file and no charger power supply, so discd takes the charging state from the charger's `REG08`.
+`/sys/class/power_supply/cw221X-bat/`: `capacity` (%), `voltage_now` (µV), `current_now` (always 0, on battery too), `temp` (0.1 °C), `cycle_count`, `health`. There is no `status` or `online` file and no charger power supply, so discd takes the charging state from the charger's `REG08`.
+
+The battery current is in register 0x0E: signed 16-bit, big-endian, negative while discharging. discd reads it over I2C (`ma`); from a shell: `i2ctransfer -f -y 2 w1@0x64 0x0e r2`. With a 10 mΩ sense resistor (assumed, not verified) one count is 0.16 mA.
 
 ## USB-C: AW35615
 

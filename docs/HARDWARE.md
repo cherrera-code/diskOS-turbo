@@ -31,7 +31,7 @@ Facts about the FiiO Snowsky Disc that matter for discfw. They come from the sto
 - All user programs must use the o32 hard-float FP64 NaN2008 ABI. The build checks every ELF file (`board/disc/check-abi.sh`).
 - Clocks from a 24 MHz crystal: APLL 1200 MHz (CPU), MPLL 1500 MHz, EPLL 1080 MHz (audio).
 - No GPU, no video decoder, no JPEG decoder: all drawing is done by the CPU.
-- The stock kernel has no cpufreq, no cpuidle and no thermal zones. It idles at 1.2 GHz. No hardware on X2000 boards scales the voltage.
+- The stock kernel has no cpufreq, no cpuidle and no thermal zones. It idles at 1.2 GHz. No hardware on X2000 boards scales the voltage. Lowering the CPU clock from user space (200–1200 MHz) does not change the battery current, idle or playing ([STOCK_KERNEL.md](STOCK_KERNEL.md)).
 
 ## Flash layout
 
