@@ -2,10 +2,11 @@
 # Squashfs has no data checksums and a NAND read sometimes comes back wrong (seen on the first boot after a flash: a
 # shifted 16-byte burst). The bad page stays in the page cache, so a program then segfaults or fails to exec on every
 # restart. When crashes (kernel signal reports, restarts by init or respawn) or squashfs read errors keep coming, drop
-# the cache so the data is read again; the first burst of a boot is saved to crash.log. Also saves the clock every
-# 10 minutes, so a hard reset that clears the RTC loses at most that much.
+# the cache so the data is read again; the first burst of a boot is saved to crash.log. usb-getty does not count: it
+# exits at boot and whenever the USB host goes away. Also saves the clock every 10 minutes, so a hard reset that clears
+# the RTC loses at most that much.
 S=/usr/data/discfw
-count() { { dmesg; logread; } | grep -c -e 'sending SIG' -e 'SQUASHFS error' -e 'Scheduling for restart' -e 'respawn: '; }
+count() { { dmesg; logread; } | grep -e 'sending SIG' -e 'SQUASHFS error' -e 'Scheduling for restart' -e 'respawn: ' | grep -vc usb-getty; }
 recover() {
 	logger -t guard "$1; dropping page cache"
 	if [ ! -e /run/crash.saved ] && grep -q " /usr/data " /proc/mounts; then

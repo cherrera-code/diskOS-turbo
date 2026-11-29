@@ -15,12 +15,15 @@ for f in /linuxrc /sbin/init /etc/discfw-release /etc/inittab /usr/sbin/discflas
 done
 sha=$(sha256sum "$img" | cut -d' ' -f1)
 ready() { DISC_TIMEOUT=20 scripts/disc-sh "discflash -n $B/rootfs.sqfs && sha256sum $B/rootfs.sqfs" 2> /dev/null | grep -q "^$sha "; }
+boot_id() { DISC_TIMEOUT=20 scripts/disc-sh "cat /proc/sys/kernel/random/boot_id" 2> /dev/null | sed -n 2p; }
 if ready; then
 	echo "the player already runs this image from $B"
 else
+	old=$(boot_id)
+	[ -n "$old" ] || die "no shell on the player"
 	scripts/disc-tryboot "$img"
 	end=$(($(date +%s) + 180))
-	until ready; do
+	until [ "$(boot_id)" != "$old" ] && ready; do
 		[ "$(date +%s)" -lt "$end" ] || die "no trial boot of $img after 180 s (the player is off or booted the NAND image); the NAND was not touched"
 		sleep 3
 	done

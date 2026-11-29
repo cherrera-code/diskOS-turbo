@@ -201,6 +201,8 @@ static void dac_status(struct kvbuf *b)
 	kv_int(b, "off", powered_down);
 	kv_int(b, "spdif", spdif);
 	kv_int(b, "jack", jack_state());
+	kv_int(b, "jack35", jack_35());
+	kv_int(b, "jack44", jack_44());
 }
 
 static void apply_spdif(void)
@@ -277,10 +279,10 @@ static void event_dac(void)
 
 static void event_jack(void)
 {
-	char line[32];
+	char line[64];
 
-	syslog(LOG_INFO, "headphones %s", jack_state() ? "plugged in" : "unplugged");
-	snprintf(line, sizeof(line), "!jack plugged=%d\n", jack_state());
+	syslog(LOG_INFO, "headphones %s (3.5 mm %d, 4.4 mm %d)", jack_state() ? "plugged in" : "unplugged", jack_35(), jack_44());
+	snprintf(line, sizeof(line), "!jack plugged=%d jack35=%d jack44=%d\n", jack_state(), jack_35(), jack_44());
 	broadcast(line);
 }
 

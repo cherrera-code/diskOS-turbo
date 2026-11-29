@@ -28,9 +28,12 @@ def open_port():
 
 def read(fd):
     try:
-        return os.read(fd, 65536)
+        data = os.read(fd, 65536)
     except BlockingIOError:
         return b""
+    if not data:
+        sys.exit("disc-sh: the serial port closed (player rebooted or USB reset)")
+    return data
 
 
 def drain(fd, quiet=0.3, limit=2.0):

@@ -135,7 +135,7 @@ From 2026-11-25, before the current UI and discsys. They need to be measured aga
 ## Roadmap
 
 - **USB DAC:** native DSD (the gadget's alt setting 2) and DoP.
-- **4.4 mm plug detect** from the ADC (channel 1, untested); the settings that do nothing yet ([USAGE.md](USAGE.md#settings)).
+- **4.4 mm plug detect:** test with a plug (ADC channel 2, stock thresholds); the settings that do nothing yet ([USAGE.md](USAGE.md#settings)).
 - **Equalizer:** measure its CPU cost at 44.1 and 384 kHz with 10 and 30 filters.
 - **Power:** radios off when not used, DAC low power when idle (`audio.dac_idle_off`, experimental), measure the battery current.
 - **Measure again** skip latency, boot time and memory with the current UI.
