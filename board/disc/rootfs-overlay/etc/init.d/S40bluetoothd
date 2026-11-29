@@ -1,0 +1,10 @@
+#!/bin/sh
+# bluetoothd (replaces Buildroot's script), restarted if it dies: 5.79 has crashed on a codec switch, and Bluetooth
+# then stayed off until a reboot.
+P=/run/bluetoothd.respawn
+case "$1" in
+start) /usr/libexec/discfw/respawn $P /usr/libexec/bluetooth/bluetoothd -n > /dev/null 2>&1 & ;;
+stop) /usr/libexec/discfw/respawn -s $P bluetoothd ;;
+restart) "$0" stop; "$0" start ;;
+*) echo "Usage: $0 {start|stop|restart}" >&2; exit 1 ;;
+esac

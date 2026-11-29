@@ -1,0 +1,23 @@
+#!/bin/sh
+# respawn PIDFILE CMD [ARGS]: runs CMD in the foreground, and again 2 s after each exit (daemons the init scripts
+# own; inittab respawns the rest). Does nothing while PIDFILE names a live loop.
+# respawn -s PIDFILE [NAME]: ends that loop, then NAME (KILL after 3 s).
+if [ "$1" = -s ]; then
+	rm -f "$2"
+	[ -n "$3" ] && killall "$3" 2>/dev/null || exit 0
+	for i in $(seq 1 30); do pidof "$3" > /dev/null || exit 0; sleep 0.1; done
+	killall -9 "$3" 2>/dev/null
+	exit 0
+fi
+p=$1
+shift
+[ -s "$p" ] && kill -0 "$(cat "$p")" 2>/dev/null && exit 0
+echo $$ > "$p"
+while :; do
+	"$@"
+	rc=$?
+	[ "$(cat "$p" 2>/dev/null)" = $$ ] || exit 0
+	logger -t respawn "${1##*/} exited ($rc), restarting"
+	sleep 2
+	[ "$(cat "$p" 2>/dev/null)" = $$ ] || exit 0
+done

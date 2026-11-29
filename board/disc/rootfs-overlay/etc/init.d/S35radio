@@ -5,6 +5,7 @@
 S=/usr/data/discfw
 WCONF=$S/wifi/wpa_supplicant.conf
 BTFW=/lib/firmware/bt_bcm/BCM4343A1_001.002.009.1026.1055.hcd
+R=/usr/libexec/discfw/respawn
 
 on() { [ -e "$S/$1/enabled" ]; }
 
@@ -36,13 +37,14 @@ wifi_start() {
 	ip link set wlan0 up
 	iw dev wlan0 set power_save on
 	hostname_from_mac
-	wpa_supplicant -B -s -i wlan0 -c $WCONF -P /run/wpa_supplicant.pid
-	wpa_cli -B -i wlan0 -a /usr/libexec/discfw/wifi-event -P /run/wpa_cli.wlan0.pid
-	udhcpc -f -S -i wlan0 -x hostname:"$(hostname)" -p /run/udhcpc.wlan0.pid > /dev/null 2>&1 &
+	$R /run/wpa_supplicant.respawn wpa_supplicant -s -i wlan0 -c $WCONF > /dev/null 2>&1 &
+	wait_for /run/wpa_supplicant/wlan0 25
+	$R /run/wpa_cli.respawn wpa_cli -i wlan0 -a /usr/libexec/discfw/wifi-event > /dev/null 2>&1 &
+	$R /run/udhcpc.respawn udhcpc -f -S -i wlan0 -x hostname:"$(hostname)" -p /run/udhcpc.wlan0.pid > /dev/null 2>&1 &
 }
 
 wifi_stop() {
-	for p in wpa_cli.wlan0 udhcpc.wlan0 wpa_supplicant; do [ -s /run/$p.pid ] && kill "$(cat /run/$p.pid)" 2>/dev/null; rm -f /run/$p.pid; done
+	for p in wpa_cli udhcpc wpa_supplicant; do $R -s /run/$p.respawn $p; done
 	killall mdnsd ntpd 2>/dev/null
 	ip addr flush dev wlan0 2>/dev/null
 	ip link set wlan0 down 2>/dev/null

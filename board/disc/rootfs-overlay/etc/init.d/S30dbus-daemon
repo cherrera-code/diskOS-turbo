@@ -1,0 +1,15 @@
+#!/bin/sh
+# System D-Bus (replaces Buildroot's script), restarted if it dies. bluetoothd and discsys exit with the bus and come
+# back; bluealsa keeps running without it until Bluetooth is turned off and on.
+P=/run/dbus-daemon.respawn
+case "$1" in
+start)
+	mkdir -p /run/dbus /tmp/dbus
+	dbus-uuidgen --ensure
+	/usr/libexec/discfw/respawn $P dbus-daemon --system --nofork --nopidfile --syslog > /dev/null 2>&1 &
+	for i in $(seq 1 50); do [ -S /run/dbus/system_bus_socket ] && break; sleep 0.1; done
+	;;
+stop) /usr/libexec/discfw/respawn -s $P dbus-daemon ;;
+restart) "$0" stop; "$0" start ;;
+*) echo "Usage: $0 {start|stop|restart}" >&2; exit 1 ;;
+esac

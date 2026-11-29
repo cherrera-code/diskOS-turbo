@@ -8,9 +8,6 @@
 #include <string.h>
 
 #define RING 350
-#define BAND_IN 140
-#define BAND_OUT 190
-#define SEEK_MOVE 8
 #define COVER 172
 #define VINYL 180
 #define LABEL 86
@@ -21,9 +18,8 @@ struct np {
 	lv_obj_t *scr, *ring, *time, *fmt, *box, *img, *disc, *title, *artist, *play_lbl, *seek_lbl, *full;
 	lv_timer_t *anim;
 	int angle, mode;
-	bool seek_armed, seeking, scrub;
-	lv_point_t press;
-	unsigned seek_ms, scrub_start, scrub_target;
+	bool scrub;
+	unsigned scrub_start, scrub_target;
 	float scrub_last, scrub_acc;
 };
 
@@ -39,7 +35,7 @@ static void update_time(struct np *n)
 	char a[16], b[16];
 	unsigned e = mpd_elapsed_now(), t = total_ms();
 
-	if (n->seeking || n->scrub)
+	if (n->scrub)
 		return;
 	if (app.mpd.state == PS_STOP || app.mpd.state == PS_UNKNOWN) {
 		lv_label_set_text(n->time, "");
@@ -191,55 +187,6 @@ static void on_ctl(lv_event_t *e)
 	case 2:
 		mpdc_next();
 		break;
-	}
-}
-
-static unsigned angle_ms(lv_point_t p)
-{
-	float a = atan2f((float)(p.x - SCR_R), (float)(SCR_R - p.y));
-
-	if (a < 0)
-		a += 2 * (float)M_PI;
-	return (unsigned)(a / (2 * (float)M_PI) * total_ms());
-}
-
-static int radius(lv_point_t p)
-{
-	int dx = p.x - SCR_R, dy = p.y - SCR_R;
-	return (int)sqrtf((float)(dx * dx + dy * dy));
-}
-
-static void on_touch(lv_event_t *e)
-{
-	struct np *n = lv_event_get_user_data(e);
-	lv_event_code_t code = lv_event_get_code(e);
-	lv_point_t p;
-	char a[16];
-
-	lv_indev_get_point(lv_indev_active(), &p);
-	if (code == LV_EVENT_PRESSED) {
-		int r = radius(p);
-		n->seek_armed = r >= BAND_IN && r <= BAND_OUT && total_ms() && app.mpd.state != PS_STOP;
-		n->seeking = false;
-		n->press = p;
-		return;
-	}
-	if (code == LV_EVENT_PRESSING && n->seek_armed) {
-		if (!n->seeking && abs(p.x - n->press.x) + abs(p.y - n->press.y) < SEEK_MOVE)
-			return;
-		n->seeking = true;
-		n->seek_ms = angle_ms(p);
-		lv_arc_set_value(n->ring, (int)((uint64_t)n->seek_ms * 1000 / total_ms()));
-		lv_label_set_text(n->seek_lbl, fmt_time(a, sizeof(a), n->seek_ms));
-		lv_obj_set_hidden(n->seek_lbl, false);
-		return;
-	}
-	if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
-		if (n->seeking && code == LV_EVENT_RELEASED)
-			mpdc_seek_ms(n->seek_ms);
-		n->seeking = n->seek_armed = false;
-		lv_obj_set_hidden(n->seek_lbl, true);
-		update_time(n);
 	}
 }
 
@@ -457,11 +404,6 @@ static lv_obj_t *create(void *arg)
 	(void)arg;
 	n->scr = ui_screen("", NULL);
 	lv_obj_set_user_data(n->scr, n);
-	lv_obj_set_clickable(n->scr, true);
-	lv_obj_add_event_cb(n->scr, on_touch, LV_EVENT_PRESSED, n);
-	lv_obj_add_event_cb(n->scr, on_touch, LV_EVENT_PRESSING, n);
-	lv_obj_add_event_cb(n->scr, on_touch, LV_EVENT_RELEASED, n);
-	lv_obj_add_event_cb(n->scr, on_touch, LV_EVENT_PRESS_LOST, n);
 
 	n->ring = lv_arc_create(n->scr);
 	lv_obj_set_size(n->ring, RING, RING);

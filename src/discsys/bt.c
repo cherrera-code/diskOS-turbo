@@ -24,12 +24,15 @@
 #define SWITCH_SETTLE_MS 2000
 #define SWITCH_RETRY_MS 3000
 #define SWITCH_TRIES 2
+#define RECONNECT_MS 3000
+#define RECONNECT_TRIES 3
 
 static GDBusObjectManager *om, *ba_om;
 static GDBusConnection *bus;
 static guint agent_id, player_id, scan_src, update_src, resume_src, sync_src;
 static gint64 pair_until;
-static char player_adapter[64];
+static char player_adapter[64], lost_mac[24];
+static int reconnect_tries;
 
 static struct {
 	char mac[24], path[160], codec[16], codecs[64], tried[16];
@@ -645,6 +648,8 @@ static void on_props(GDBusObjectManagerClient *m, GDBusObjectProxy *o, GDBusProx
 		schedule_update();
 }
 
+static gboolean reconnect(gpointer data);
+
 static void on_owner(GObject *obj, GParamSpec *spec, gpointer data)
 {
 	gchar *owner = g_dbus_object_manager_client_get_name_owner(G_DBUS_OBJECT_MANAGER_CLIENT(obj));
@@ -655,6 +660,13 @@ static void on_owner(GObject *obj, GParamSpec *spec, gpointer data)
 		logmsg(LOG_INFO, "bluetoothd up, registering agent");
 		register_agent();
 		player_sync();
+		if (lost_mac[0]) {
+			reconnect_tries = 0;
+			g_timeout_add(RECONNECT_MS, reconnect, NULL);
+		}
+	} else if (sys.bt_dev[0]) {
+		logmsg(LOG_WARNING, "bluetoothd gone while %s was connected", sys.bt_dev);
+		snprintf(lost_mac, sizeof(lost_mac), "%s", sys.bt_dev);
 	}
 	g_free(owner);
 	schedule_update();
@@ -735,6 +747,48 @@ static GDBusProxy *device(const char *mac)
 	}
 	g_list_free_full(objs, g_object_unref);
 	return found;
+}
+
+static void reconnect_done(GObject *src, GAsyncResult *res, gpointer data)
+{
+	GError *e = NULL;
+	GVariant *v = g_dbus_proxy_call_finish(G_DBUS_PROXY(src), res, &e);
+
+	(void)data;
+	if (v)
+		g_variant_unref(v);
+	if (!e) {
+		logmsg(LOG_INFO, "bluetooth: reconnected %s", lost_mac);
+		lost_mac[0] = 0;
+		return;
+	}
+	logmsg(LOG_WARNING, "bluetooth: reconnect %s: %s", lost_mac, e->message);
+	g_error_free(e);
+	if (++reconnect_tries < RECONNECT_TRIES)
+		g_timeout_add(RECONNECT_MS, reconnect, NULL);
+	else
+		lost_mac[0] = 0;
+}
+
+static gboolean reconnect(gpointer data)
+{
+	GDBusProxy *d;
+
+	(void)data;
+	if (!lost_mac[0] || sys.bt_dev[0] || !set_get_bool("bt.enabled")) {
+		lost_mac[0] = 0;
+		return G_SOURCE_REMOVE;
+	}
+	if (!(d = device(lost_mac))) {
+		if (++reconnect_tries < RECONNECT_TRIES)
+			return G_SOURCE_CONTINUE;
+		lost_mac[0] = 0;
+		return G_SOURCE_REMOVE;
+	}
+	logmsg(LOG_INFO, "bluetooth: reconnecting %s after a bluetoothd restart", lost_mac);
+	g_dbus_proxy_call(d, "Connect", NULL, G_DBUS_CALL_FLAGS_NONE, CALL_MS, NULL, reconnect_done, NULL);
+	g_object_unref(d);
+	return G_SOURCE_REMOVE;
 }
 
 static bool unnamed(const char *name, const char *addr)

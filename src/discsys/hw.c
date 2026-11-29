@@ -54,6 +54,17 @@ static void parse_bat(const char *line)
 	mode_on_bat();
 }
 
+static void bat_event(const char *fields)
+{
+	struct kvbuf b;
+
+	parse_bat(fields);
+	kv_init(&b);
+	kv_raw(&b, "!bat");
+	kv_raw(&b, fields);
+	ev_kv(&b);
+}
+
 static void on_jack(bool plugged)
 {
 	struct mpd_connection *c;
@@ -71,12 +82,8 @@ static void on_line(struct lconn *c, char *line, void *arg)
 	(void)arg;
 	if (!strncmp(line, "!jack", 5)) {
 		on_jack(kv_get_int(line, "plugged", 1));
-	} else if (!strncmp(line, "!bat", 4)) {
-		parse_bat(line);
-		struct kvbuf b;
-		kv_init(&b);
-		kv_raw(&b, line);
-		ev_kv(&b);
+	} else if (!strncmp(line, "!bat ", 5)) {
+		bat_event(line + 5);
 	}
 }
 
@@ -117,8 +124,10 @@ static gboolean connect_watch(gpointer data)
 	watch_src = g_unix_fd_add(fd, G_IO_IN | G_IO_HUP | G_IO_ERR, on_watch, NULL);
 	hw_request("reload", NULL, 0);
 	volume_reapply();
-	if (hw_request("battery", reply, sizeof(reply)) == 0)
-		parse_bat(reply);
+	if (hw_request("battery", reply, sizeof(reply)) == 0 && reply[2] == ' ') {
+		reply[strcspn(reply, "\n")] = 0;
+		bat_event(reply + 3);
+	}
 	return G_SOURCE_REMOVE;
 }
 
