@@ -240,7 +240,10 @@ void shade_init(void)
 	play_lbl = lv_obj_get_child(b, 0);
 	small_button(r, LV_SYMBOL_NEXT, 54, ctl, (void *)2);
 
-	r = row(170, 220, 56);
+	vol = slider(168, LV_SYMBOL_VOLUME_MAX, 0, 100, vol_changed, LV_EVENT_VALUE_CHANGED);
+	bright = slider(204, LV_SYMBOL_IMAGE, 1, 40, bright_changed, LV_EVENT_RELEASED);
+
+	r = row(240, 220, 56);
 	wifi = small_button(r, LV_SYMBOL_WIFI, 56, ctl, (void *)3);
 	bt = small_button(r, LV_SYMBOL_BLUETOOTH, 56, ctl, (void *)4);
 	chg = small_button(r, LV_SYMBOL_CHARGE, 56, ctl, (void *)5);
@@ -249,11 +252,9 @@ void shade_init(void)
 		lv_obj_add_event_cb(i ? bt : wifi, radio_hold, LV_EVENT_LONG_PRESSED, NULL);
 	}
 
-	vol = slider(234, LV_SYMBOL_VOLUME_MAX, 0, 100, vol_changed, LV_EVENT_VALUE_CHANGED);
-	bright = slider(272, LV_SYMBOL_IMAGE, 1, 40, bright_changed, LV_EVENT_RELEASED);
-
-	b = small_button(shade, LV_SYMBOL_SETTINGS, 48, go, (void *)&scr_settings);
-	lv_obj_align(b, LV_ALIGN_TOP_MID, 0, 308);
+	r = row(300, 120, 48);
+	small_button(r, LV_SYMBOL_HOME, 48, go, (void *)&scr_home);
+	small_button(r, LV_SYMBOL_SETTINGS, 48, go, (void *)&scr_settings);
 
 	app_listen(shade, EV_STATUS | EV_SONG | EV_VOLUME | EV_SETTINGS | EV_OPTIONS | EV_SYS | EV_BAT, on_event, NULL);
 	shade_close();
