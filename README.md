@@ -10,7 +10,7 @@ What you get today:
 - Music playback with [MPD](https://www.musicpd.org/), gapless, PCM up to 384 kHz, without annoying delay before start.
 - CUE sheets, embedded too, even broken ones and old Windows encodings.
 - A new touch UI ([LVGL](https://lvgl.io/)): folders, queue, playlists, library, now playing, lock screen, settings.
-- Bluetooth headphones (A2DP: SBC up to XQ+, AAC, aptX, aptX HD, Opus; codec chosen per headset) with their battery level and buttons.
+- Bluetooth headphones (A2DP: SBC up to XQ+, AAC, aptX, aptX HD, LDAC, Opus; codec chosen per headset) with their battery level and buttons.
 - USB storage mode and USB DAC mode, S/PDIF output on the 3.5 mm jack.
 - Wi-Fi with SSH/SFTP and MPD over the network, so any [MPD client](https://musicpd.org/clients) on the network (including WiFi hotspot on a phone) can control the player.
 - mDNS makes player discoverable on the network by domain name.
@@ -33,7 +33,7 @@ What you get today:
 ## Goals
 
 1. **Speed.** Short delay before a track starts and on skip. The stock player has a retry loop with 1-second sleeps on track changes and powers the DAC down on pause. discfw keeps the DAC ready: a skip takes about 30–50 ms at the same sample rate and about 300 ms when the rate changes.
-2. **Functionality.** Everything the player needs every day, without the stock software. Because the whole user space is open, the player can do much more than the stock software allows: for example streaming audio over the network (RTP), more Bluetooth codecs (such as AAC or LDAC), other MPD plugins, or your own scripts and services.
+2. **Functionality.** Everything the player needs every day, without the stock software. Because the whole user space is open, the player can do much more than the stock software allows: for example streaming audio over the network (RTP), Bluetooth codecs the stock firmware lacks (AAC, LDAC), other MPD plugins, or your own scripts and services.
 3. **UX.** A UI made for the round screen, fast lists, clear settings.
 4. **Easy to tinker with.** All source is here. Root shell over USB, SSH, plain shell scripts, a host build with fake hardware, test scripts that run on the player.
 5. **Later: the newest mainline Linux kernel.** A port to Linux 7.4 works but is parked: [docs/MAINLINE.md](docs/MAINLINE.md).

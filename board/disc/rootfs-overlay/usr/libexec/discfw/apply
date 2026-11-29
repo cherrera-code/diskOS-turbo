@@ -4,7 +4,7 @@ L=/usr/libexec/discfw
 v=$(discfw cfg "$1")
 case "$1" in
 wifi.enabled) [ "$v" = 1 ] && $L/wifi on || $L/wifi off ;;
-bt.enabled | bt.battery | bt.sbc_quality) [ "$(discfw cfg bt.enabled)" = 1 ] && $L/bt on || $L/bt off ;;
+bt.enabled | bt.battery | bt.sbc_quality | bt.ldac_quality) [ "$(discfw cfg bt.enabled)" = 1 ] && $L/bt on || $L/bt off ;;
 net.mpd | net.mpd_password | play.replaygain | audio.spdif) killall mpd 2>/dev/null ;;
 net.ssh | net.ssh_password) /etc/init.d/S50dropbear restart ;;
 lib.cue_charset) $L/library recue ;;

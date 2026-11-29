@@ -1,0 +1,8 @@
+config BR2_PACKAGE_LIBLDAC
+	bool "libldac"
+	depends on !BR2_STATIC_LIBS
+	help
+	  Sony LDAC Bluetooth encoder and adaptive bit rate library
+	  (AOSP libldac with a CMake build), for bluez-alsa.
+
+	  https://github.com/EHfive/ldacBT

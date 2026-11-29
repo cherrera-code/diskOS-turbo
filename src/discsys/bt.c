@@ -39,7 +39,7 @@ static struct {
 } a2dp;
 
 static const char *const best_codecs[] = { "aptX-HD", "aptX", "AAC", "SBC" };
-static const char *const all_codecs[] = { "aptX-HD", "aptX", "AAC", "Opus", "SBC" };
+static const char *const all_codecs[] = { "LDAC", "aptX-HD", "aptX", "AAC", "Opus", "SBC" };
 
 static const char agent_xml[] = "<node><interface name='org.bluez.Agent1'>"
 				"<method name='Release'/>"
@@ -589,7 +589,7 @@ static int codec_set(const char *mac, const char *name, char *err, size_t errlen
 		if (!g_ascii_strcasecmp(name, all_codecs[i]))
 			c = all_codecs[i];
 	if (!mac || !mac[0] || !name || (!c && g_ascii_strcasecmp(name, "auto"))) {
-		snprintf(err, errlen, "usage: bt codec MAC auto|SBC|AAC|aptX|aptX-HD|Opus");
+		snprintf(err, errlen, "usage: bt codec MAC auto|SBC|AAC|aptX|aptX-HD|LDAC|Opus");
 		return -1;
 	}
 	codec_key(mac, key, sizeof(key));
@@ -706,7 +706,7 @@ void bt_init(void)
 		sys.bt_bat = 60;
 		snprintf(a2dp.mac, sizeof(a2dp.mac), FAKE_MAC);
 		snprintf(a2dp.path, sizeof(a2dp.path), "/fake");
-		snprintf(a2dp.codecs, sizeof(a2dp.codecs), "SBC,aptX,aptX-HD");
+		snprintf(a2dp.codecs, sizeof(a2dp.codecs), "SBC,aptX,aptX-HD,LDAC");
 		snprintf(a2dp.codec, sizeof(a2dp.codec), "%s", codec_wanted());
 		snprintf(sys.bt_codec, sizeof(sys.bt_codec), "%s", a2dp.codec);
 		return;

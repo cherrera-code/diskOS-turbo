@@ -125,7 +125,7 @@ static void apply(const char *key)
 	else if (prefix(key, "eq."))
 		eq_apply();
 	else if (!strcmp(key, "wifi.enabled") || !strcmp(key, "bt.enabled") || prefix(key, "net.") || !strcmp(key, "bt.battery") ||
-		 !strcmp(key, "bt.sbc_quality"))
+		 !strcmp(key, "bt.sbc_quality") || !strcmp(key, "bt.ldac_quality"))
 		spawn_apply(key);
 	else if (!strcmp(key, "lib.cue_charset")) {
 		spawn_apply(key);

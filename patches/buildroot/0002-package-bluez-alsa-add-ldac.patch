@@ -1,0 +1,21 @@
+package/bluez-alsa: add LDAC support
+
+bluez-alsa builds an LDAC A2DP source with --enable-ldac when libldac
+(ldacBT-enc and ldacBT-abr pkg-config modules) is available.
+
+--- a/package/bluez-alsa/bluez-alsa.mk
++++ b/package/bluez-alsa/bluez-alsa.mk
+@@ -80,6 +80,13 @@
+ BLUEZ_ALSA_CONF_OPTS += --disable-midi
+ endif
+ 
++ifeq ($(BR2_PACKAGE_LIBLDAC),y)
++BLUEZ_ALSA_DEPENDENCIES += libldac
++BLUEZ_ALSA_CONF_OPTS += --enable-ldac
++else
++BLUEZ_ALSA_CONF_OPTS += --disable-ldac
++endif
++
+ ifeq ($(BR2_PACKAGE_LIBOPENAPTX),y)
+ BLUEZ_ALSA_DEPENDENCIES += libopenaptx
+ BLUEZ_ALSA_CONF_OPTS += --with-libopenaptx --enable-aptx --enable-aptx-hd

@@ -396,7 +396,7 @@ struct dev {
 
 enum bt_act { BT_CONNECT, BT_CODEC, BT_FORGET, BT_DETAILS };
 
-static const char *const codecs[] = { "aptX-HD", "aptX", "AAC", "Opus", "SBC" };
+static const char *const codecs[] = { "LDAC", "aptX-HD", "aptX", "AAC", "Opus", "SBC" };
 #define NCODECS (sizeof(codecs) / sizeof(codecs[0]))
 
 struct bt {
