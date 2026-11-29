@@ -48,7 +48,7 @@ Facts about the FiiO Snowsky Disc that matter for discfw. They come from the sto
 
 - NAND: 2 KiB + 128 B pages, 128 KiB blocks, 2048 blocks, ECC on the chip. FiiO's tables also list a HeYangTek HYF2GQ4U.
 - The stock kernel reads mtd2 through `mtdblock_bbt_ro`, which skips bad blocks. The flasher skips bad blocks in the same way, so the image appears in one piece.
-- The flasher writes 768 blocks (96 MiB) from the start of mtd2. The discfw squashfs is about 19 MiB; the rest is padding.
+- The mask-ROM flasher writes 768 blocks (96 MiB) from the start of mtd2. The discfw squashfs is about 20 MiB; the rest is padding. `disc-update` writes only the squashfs blocks that differ.
 
 ## Boot chain
 

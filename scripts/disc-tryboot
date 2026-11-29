@@ -5,7 +5,7 @@ set -e
 cd "$(dirname "$0")/.."
 img=${1:-output/images/rootfs.squashfs}
 B=/usr/data/discfw/boot
-scripts/disc-sh "grep -q ' /usr/data ubifs' /proc/mounts && mkdir -p $B && rm -f $B/try && echo ready" | grep -q '^ready' || { echo "no persistent /usr/data on the player" >&2; exit 1; }
+scripts/disc-sh "grep -q ' /usr/data ubifs' /proc/mounts && mkdir -p $B && rm -f $B/try $B/rootfs.sqfs && echo ready" | grep -q '^ready' || { echo "no persistent /usr/data on the player" >&2; exit 1; }
 scripts/disc-sh --push "$img" $B/rootfs.sqfs | tail -1
 scripts/disc-sh "touch $B/try && sync && echo armed" | sed -n 2p
 [ "${2:-}" = --no-reboot ] && exit 0

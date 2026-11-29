@@ -80,6 +80,7 @@ All of these need the player running discfw and connected over USB.
 - **Single files:** `make br-<pkg>-rebuild`, then `scripts/disc-hotpatch usr/bin/mpd usr/sbin/discd ...`. It copies each file from `output/target` into RAM and bind-mounts it over the original. Restart the daemon after that (`killall discd discsys discui mpd`; init starts them again). Gone after a reboot.
 - **Whole image in the running system:** `make && scripts/disc-tryimage`. It copies `rootfs.squashfs` into RAM, mounts it, binds its `/bin /sbin /lib /usr /etc /var` over the running ones and restarts the services. Gone after a reboot.
 - **Boot an image once:** `make && scripts/disc-tryboot`. It stores `rootfs.squashfs` in `/usr/data/discfw/boot`, arms a one-time flag and reboots. `/linuxrc` loop-mounts it; the next boot uses the NAND image again.
+- **Write the NAND from discfw:** `make && scripts/disc-update`. A trial boot of `rootfs.squashfs` as above, then `discflash` on the player writes the `mtd2` blocks that differ and reads all of them back through `/dev/mtdblock_bbt_ro2`. It refuses while `mtd2` is mounted (a NAND boot). On success it deletes the trial copy. `discflash -n FILE` counts the differing blocks and writes nothing. Use `disc-flash` for the first install, for stock and when the player does not boot.
 - **Check the flash:** `scripts/disc-verify` reads `mtd2` back and compares every 128 KiB block with the image. `NODROP=1` checks what is already in the page cache.
 - **Screenshot:** `scripts/disc-shot FILE.png`.
 - **USB modes:** they restart the player, so test them from a trial boot and re-arm it before each switch: `touch /usr/data/discfw/boot/try`, then `discfw mode storage|usbdac|player`. USB DAC mode has no serial shell; use SSH.
@@ -128,6 +129,7 @@ From 2026-11-25, before the current UI and discsys. They need to be measured aga
 | Reboot until USB is back | about 7 s |
 | `S95audio stop` | 0.35 s |
 | Memory use (RSS) | mpd 12.6 MB, bluetoothd 2.9 MB, discui 2.6 MB, dbus 1.1 MB, discd 0.4 MB |
+| `disc-update`, 20.6 MB image (2026-11-29) | 155 of 158 blocks written and checked in 8.4 s, unchanged image 2.0 s; push into `/usr/data` 1.6 MB/s; whole run 55–103 s |
 | Stability | rates 20/20, transport 8/8, skip bursts 60/60, load test clean, no pops at start, stop, skip or power-off |
 
 ## Roadmap

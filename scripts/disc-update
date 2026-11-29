@@ -1,0 +1,37 @@
+#!/bin/sh
+# Write a built rootfs to the NAND without mask-ROM: boot it once from the data partition (disc-tryboot), then
+# discflash writes the blocks that differ and checks them. Usage: disc-update [SQUASHFS]
+set -e
+cd "$(dirname "$0")/.."
+img=${1:-output/images/rootfs.squashfs}
+B=/usr/data/discfw/boot
+die() { echo "disc-update: $*" >&2; exit 1; }
+[ -f "$img" ] || die "no image at $img (run make)"
+[ "$(head -c 4 "$img" | tr -d '\000')" = hsqs ] || die "$img is not a squashfs image"
+[ "$(stat -c %s "$img")" -le 100663296 ] || die "$img is larger than 96 MiB"
+list=$(output/host/bin/unsquashfs -l "$img")
+for f in /linuxrc /sbin/init /etc/discfw-release /etc/inittab /usr/sbin/discflash; do
+	echo "$list" | grep -qx "squashfs-root$f" || die "$img lacks $f"
+done
+sha=$(sha256sum "$img" | cut -d' ' -f1)
+ready() { DISC_TIMEOUT=20 scripts/disc-sh "discflash -n $B/rootfs.sqfs && sha256sum $B/rootfs.sqfs" 2> /dev/null | grep -q "^$sha "; }
+if ready; then
+	echo "the player already runs this image from $B"
+else
+	scripts/disc-tryboot "$img"
+	end=$(($(date +%s) + 180))
+	until ready; do
+		[ "$(date +%s)" -lt "$end" ] || die "no trial boot of $img after 180 s (the player is off or booted the NAND image); the NAND was not touched"
+		sleep 3
+	done
+fi
+out=$(DISC_TIMEOUT=600 scripts/disc-sh "discflash $B/rootfs.sqfs")
+echo "$out" | sed '1d;$d'
+case $(echo "$out" | tail -1) in
+'[rc=0]')
+	scripts/disc-sh "rm -f $B/try $B/rootfs.sqfs $B/rootfs.sqfs.new" > /dev/null
+	echo "NAND updated and the trial copy deleted (its space frees at the next boot, which uses the NAND)"
+	;;
+'[TIMEOUT]') die "no answer from discflash after 600 s; it may still be writing: wait, then check with disc-verify" ;;
+*) die "discflash failed" ;;
+esac

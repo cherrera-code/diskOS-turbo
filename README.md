@@ -177,6 +177,14 @@ What the flasher does: before it writes, the device checks that the kernel and t
 
 If a flash fails, read the message. If the result is unknown, the player may still be writing: leave it connected for 25 minutes. Every new attempt needs a full power-off and a new start in mask-ROM mode. Mask-ROM mode is in the SoC itself, so it always works, whatever is in the flash.
 
+## Update a player that runs discfw
+
+```
+scripts/disc-update
+```
+
+This needs no mask-ROM mode, only the USB cable. It boots the new `rootfs.squashfs` once from the data partition (like `disc-tryboot`). From that boot, `discflash` on the player writes only the `mtd2` blocks that differ and reads every block back through the kernel's boot path. The player keeps running the new image, and the next boot uses the NAND. At the end it deletes the trial copy from the data partition. A 20 MB image takes about one to two minutes; a mask-ROM flash takes about 20. Blocks of `mtd2` past the image keep their old data; squashfs never reads them. If it fails halfway, run `disc-update` again before you reboot, or use `disc-flash rootfs`.
+
 ## Back to stock
 
 ```
