@@ -16,6 +16,7 @@ struct kvp {
 static struct kvp *items;
 static int n_items, cap_items;
 static lv_timer_t *save_timer;
+static bool dirty;
 
 static int find(const char *k)
 {
@@ -70,12 +71,15 @@ static void save_cb(lv_timer_t *t)
 void state_set(const char *k, const char *v)
 {
 	int i = find(k);
+	bool add = v && !strchr(v, '\n');
 
 	if (i >= 0 && v && !strcmp(items[i].v, v))
 		return;
+	if (i < 0 && !add)
+		return;
 	if (i >= 0)
 		remove_at(i);
-	if (v && !strchr(v, '\n')) {
+	if (add) {
 		if (n_items == cap_items) {
 			cap_items = cap_items ? cap_items * 2 : 64;
 			items = realloc(items, cap_items * sizeof(*items));
@@ -84,6 +88,7 @@ void state_set(const char *k, const char *v)
 		if (!strncmp(k, "dir.", 4))
 			trim_dirs();
 	}
+	dirty = true;
 	if (!save_timer) {
 		save_timer = lv_timer_create(save_cb, SAVE_DELAY_MS, NULL);
 		lv_timer_set_repeat_count(save_timer, 1);
@@ -107,13 +112,15 @@ void state_save(void)
 		lv_timer_delete(save_timer);
 		save_timer = NULL;
 	}
+	if (!dirty)
+		return;
 	f = fopen(tmp, "w");
 	if (!f)
 		return;
 	for (int i = 0; i < n_items; i++)
 		fprintf(f, "%s=%s\n", items[i].k, items[i].v);
-	if (fclose(f) == 0)
-		rename(tmp, path);
+	if (fclose(f) == 0 && rename(tmp, path) == 0)
+		dirty = false;
 }
 
 void state_load(void)
@@ -132,6 +139,7 @@ void state_load(void)
 		state_set(line, eq + 1);
 	}
 	fclose(f);
+	dirty = false;
 	if (save_timer) {
 		lv_timer_delete(save_timer);
 		save_timer = NULL;
@@ -142,5 +150,6 @@ void state_reset(void)
 {
 	while (n_items)
 		remove_at(n_items - 1);
+	dirty = true;
 	state_save();
 }

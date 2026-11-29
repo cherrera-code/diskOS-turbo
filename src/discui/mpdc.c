@@ -15,6 +15,7 @@
 #define TIMEOUT_MS 3000
 #define BATCH 500
 #define PAGE 1000
+#define WRITE_BUF (64 * 1024)
 #define IDLE_MASK (MPD_IDLE_PLAYER | MPD_IDLE_MIXER | MPD_IDLE_OPTIONS | MPD_IDLE_QUEUE | MPD_IDLE_STORED_PLAYLIST | MPD_IDLE_DATABASE | MPD_IDLE_UPDATE)
 
 static struct mpd_connection *cmd, *idle;
@@ -721,22 +722,49 @@ int mpdc_append_uris(char *const *uris, int n)
 	return added;
 }
 
+static bool playlist_write(const char *name, char *const *uris, int n, bool append)
+{
+	char path[4096], tmp[4100];
+	char *buf;
+	FILE *f;
+	bool ok = true;
+
+	if (!name[0] || strpbrk(name, "/\r\n"))
+		return false;
+	snprintf(path, sizeof(path), "%s/%s.m3u", disc_data_path("mpd/playlists"), name);
+	snprintf(tmp, sizeof(tmp), "%s.new", path);
+	if (!(f = fopen(append ? path : tmp, append ? "a" : "w")))
+		return false;
+	if ((buf = malloc(WRITE_BUF)))
+		setvbuf(f, buf, _IOFBF, WRITE_BUF);
+	for (int i = 0; i < n && ok; i++)
+		ok = fprintf(f, "%s\n", strncmp(uris[i], "file://", 7) ? uris[i] : uris[i] + 7) >= 0;
+	if (fflush(f) || fsync(fileno(f)))
+		ok = false;
+	if (fclose(f))
+		ok = false;
+	free(buf);
+	if (!append && (!ok || rename(tmp, path))) {
+		unlink(tmp);
+		return false;
+	}
+	if (ok)
+		app_notify(EV_PLAYLISTS);
+	return ok;
+}
+
 static bool playlist_rewrite(const char *name, const struct items *it)
 {
-	struct mpd_connection *c = mpdc();
+	char **uris = malloc((it->n ? it->n : 1) * sizeof(*uris));
+	bool ok;
 
-	if (!c || (!mpd_run_playlist_clear(c, name) && !mpdc_check("playlistclear")))
+	if (!uris)
 		return false;
-	for (int i = 0; i < it->n; i += BATCH) {
-		mpd_command_list_begin(c, false);
-		for (int j = i; j < it->n && j < i + BATCH; j++)
-			if (strncmp(it->v[j].uri, "file://", 7) && it->v[j].uri[0] != '/')
-				mpd_send_playlist_add(c, name, it->v[j].uri);
-		mpd_command_list_end(c);
-		if (!mpd_response_finish(c))
-			return mpdc_check("playlistadd");
-	}
-	return true;
+	for (int i = 0; i < it->n; i++)
+		uris[i] = it->v[i].uri;
+	ok = playlist_write(name, uris, it->n, false);
+	free(uris);
+	return ok;
 }
 
 static bool queue_reorder(const struct items *it)
@@ -976,45 +1004,16 @@ int mpdc_playlist_songs(const char *name, struct items *out)
 
 int mpdc_playlist_append(const char *name, char *const *uris, int n)
 {
-	struct mpd_connection *c = mpdc();
-	int added = 0;
-
-	if (!c)
+	if (!playlist_write(name, uris, n, true))
 		return -1;
-	for (int i = 0; i < n; i += BATCH) {
-		int m = n - i < BATCH ? n - i : BATCH;
-		mpd_command_list_begin(c, false);
-		for (int j = 0; j < m; j++)
-			mpd_send_playlist_add(c, name, uris[i + j]);
-		mpd_command_list_end(c);
-		if (mpd_response_finish(c)) {
-			added += m;
-			continue;
-		}
-		mpdc_check("playlistadd");
-		for (int j = 0; j < m; j++)
-			if (mpd_run_playlist_add(c, name, uris[i + j]))
-				added++;
-			else
-				mpdc_check("playlistadd");
-	}
 	if (!strcmp(name, app_loaded_playlist()))
 		mpdc_append_uris(uris, n);
-	return added;
+	return n;
 }
 
 int mpdc_playlist_create(const char *name, char *const *uris, int n)
 {
-	struct mpd_connection *c = mpdc();
-
-	if (!c)
-		return -1;
-	if (!mpd_run_save(c, name) && mpd_connection_get_server_error(c) != MPD_SERVER_ERROR_EXIST && !mpdc_check("save"))
-		return -1;
-	mpdc_check("save");
-	if (!mpd_run_playlist_clear(c, name) && !mpdc_check("playlistclear"))
-		return -1;
-	return n ? mpdc_playlist_append(name, uris, n) : 0;
+	return playlist_write(name, uris, n, false) ? n : -1;
 }
 
 bool mpdc_playlist_rename(const char *from, const char *to)

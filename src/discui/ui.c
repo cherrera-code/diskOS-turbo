@@ -9,6 +9,10 @@
 #define MAX_MODALS 6
 #define TOAST_MS 2500
 #define VOLUME_MS 1500
+#define NUM_BTN 52
+#define NUM_BTN_X 118
+#define NUM_MARGIN 6
+#define NUM_UNIT_GAP 6
 
 struct modal {
 	lv_obj_t *root;
@@ -515,8 +519,26 @@ void ui_text_input(const char *title, const char *initial, bool secret, void (*c
 
 static void number_show(struct modal *m)
 {
-	lv_label_set_text_fmt(m->value, "%d %s", m->val, m->unit);
+	lv_label_set_text_fmt(m->value, "%d", m->val);
 	lv_slider_set_value(m->slider, m->val, LV_ANIM_OFF);
+}
+
+static int text_width(const lv_font_t *f, const char *s)
+{
+	lv_point_t p;
+
+	lv_text_get_size(&p, s, f, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+	return p.x;
+}
+
+static const lv_font_t *number_font(const struct modal *m, int room)
+{
+	char lo[16], hi[16];
+	int unit = m->unit[0] ? text_width(app.font.title, m->unit) + NUM_UNIT_GAP : 0;
+
+	snprintf(lo, sizeof(lo), "%d", m->min);
+	snprintf(hi, sizeof(hi), "%d", m->max);
+	return LV_MAX(text_width(app.font.clock, lo), text_width(app.font.clock, hi)) + unit <= room ? app.font.clock : app.font.big;
 }
 
 static void number_step(lv_event_t *e)
@@ -538,7 +560,7 @@ static void number_slide(lv_event_t *e)
 	int v = lv_slider_get_value(m->slider);
 
 	m->val = m->min + (v - m->min) / m->step * m->step;
-	lv_label_set_text_fmt(m->value, "%d %s", m->val, m->unit);
+	lv_label_set_text_fmt(m->value, "%d", m->val);
 }
 
 static void number_closed(struct modal *m, int result)
@@ -550,7 +572,8 @@ static void number_closed(struct modal *m, int result)
 void ui_number_input(const char *title, int val, int min, int max, int step, const char *unit, void (*cb)(int v, void *ctx), void *ctx)
 {
 	struct modal *m = modal_new(title);
-	lv_obj_t *b;
+	lv_obj_t *b, *row, *u;
+	const lv_font_t *f;
 
 	m->cb = cb;
 	m->ctx = ctx;
@@ -560,14 +583,27 @@ void ui_number_input(const char *title, int val, int min, int max, int step, con
 	m->max = max;
 	m->step = step > 0 ? step : 1;
 	snprintf(m->unit, sizeof(m->unit), "%s", unit ? unit : "");
-	m->value = ui_label(m->root, app.font.clock, "");
-	lv_obj_align(m->value, LV_ALIGN_CENTER, 0, -50);
-	b = ui_round_button(m->root, LV_SYMBOL_MINUS, 52, number_step, m);
+	f = number_font(m, 2 * (NUM_BTN_X - NUM_BTN / 2 - NUM_MARGIN));
+	row = lv_obj_create(m->root);
+	lv_obj_remove_style_all(row);
+	lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+	lv_obj_set_clickable(row, false);
+	lv_obj_set_scrollable(row, false);
+	lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+	lv_obj_set_flex_align(row, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_END);
+	lv_obj_set_style_pad_column(row, NUM_UNIT_GAP, 0);
+	lv_obj_align(row, LV_ALIGN_CENTER, 0, -50);
+	m->value = ui_label(row, f, "");
+	if (m->unit[0]) {
+		u = ui_label(row, app.font.title, m->unit);
+		lv_obj_set_style_pad_bottom(u, LV_MAX(0, f->base_line - app.font.title->base_line), 0);
+	}
+	b = ui_round_button(m->root, LV_SYMBOL_MINUS, NUM_BTN, number_step, m);
 	lv_obj_set_user_data(b, (void *)(intptr_t)-1);
-	lv_obj_align(b, LV_ALIGN_CENTER, -105, -50);
-	b = ui_round_button(m->root, LV_SYMBOL_PLUS, 52, number_step, m);
+	lv_obj_align(b, LV_ALIGN_CENTER, -NUM_BTN_X, -50);
+	b = ui_round_button(m->root, LV_SYMBOL_PLUS, NUM_BTN, number_step, m);
 	lv_obj_set_user_data(b, (void *)(intptr_t)1);
-	lv_obj_align(b, LV_ALIGN_CENTER, 105, -50);
+	lv_obj_align(b, LV_ALIGN_CENTER, NUM_BTN_X, -50);
 	m->slider = lv_slider_create(m->root);
 	lv_obj_set_width(m->slider, 240);
 	lv_slider_set_range(m->slider, min, max);

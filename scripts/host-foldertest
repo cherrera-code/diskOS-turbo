@@ -1,7 +1,7 @@
 #!/bin/sh
 # Folder and library playback regression test on the host: a real MPD (null output) and the headless discui, driven
 # through its debug socket. Covers start track, rejected files, play through folders (chain, stale state, wrap, stop),
-# recursive order, shuffle, CUE sheets, and the Library Songs, Hi-res and Recently added menus. Needs mpd, mpc, socat, ffmpeg.
+# recursive order, shuffle, CUE sheets, the Library Songs, Hi-res and Recently added menus, and Add to playlist. Needs mpd, mpc, socat, ffmpeg.
 # Usage: scripts/host-foldertest
 set -e
 TOP=$(cd "$(dirname "$0")/.." && pwd)
@@ -263,6 +263,19 @@ lib_menu 85 0
 check "hold Recently added: Play in album order, newer CUE albums first" \
 	"$(q | grep -o 'K/album.cue/track0001 K/album.cue/track0002 K/album.cue/track0003') $(q | grep -o 'L/1.flac L/2.flac$') $(q | wc -w)" \
 	"K/album.cue/track0001 K/album.cue/track0002 K/album.cue/track0003 L/1.flac L/2.flac 11"
+
+start_ui play.order=seq
+printf 'A/1.flac\n' > "$W/data/mpd/playlists/T.m3u"
+ui goto library
+sleep 1
+ui hold 180 "$(lib_row 3)"
+sleep 1.5
+ui tap 180 "$(lib_row 3)"
+sleep 0.6
+ui tap 180 "$(lib_row 1)"
+sleep 1
+pl() { mpc -h "$R/mpd.sock" -f %file% playlist T; }
+check "hold Songs: Add to playlist appends every song in one write" "$(pl | wc -l | tr -d ' ') $(pl | head -2 | tr '\n' ' ')" "$((all + 1)) A/1.flac A/1.flac "
 
 texts() { printf 'dump\n' | socat -t5 - "UNIX-CONNECT:$R/discui.sock" | sed -n 's/.* text=\(..*\)$/\1/p' | tr '\n' '|'; }
 

@@ -190,6 +190,7 @@ void fonts_init(void)
 	app.font.l = ttf(sizes[sel][2], &lv_font_montserrat_20);
 	app.font.title = ttf(sizes[sel][3], &lv_font_montserrat_20);
 	app.font.clock = ttf(72, &lv_font_montserrat_40);
+	app.font.big = ttf(48, &lv_font_montserrat_40);
 	app.font.icon = &lv_font_montserrat_28;
 	app.font.icon_big = &lv_font_montserrat_40;
 }

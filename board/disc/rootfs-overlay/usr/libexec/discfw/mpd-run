@@ -27,6 +27,7 @@ cs=$(cfg lib.cue_charset)
 	cat <<CONF
 pid_file "/run/mpd.pid"
 state_file "$S/mpd/state"
+state_file_interval "600"
 restore_paused "yes"
 playlist_directory "$S/mpd/playlists"
 music_directory "/media/sd"
