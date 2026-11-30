@@ -181,6 +181,11 @@ bool power_tick(void)
 	return prev_cap != bat.cap || prev_state != bat.state || (prev_status ^ bat.status) & 0xf8;
 }
 
+bool power_on_charger(void)
+{
+	return strcmp(bat.state, "battery") != 0;
+}
+
 void power_status(struct kvbuf *b, bool full)
 {
 	kv_int(b, "cap", bat.cap);

@@ -34,6 +34,8 @@ int settings_load(const char *path);
 int settings_save(const char *path);
 const char *set_get(const char *key);
 int set_get_int(const char *key);
+const char *set_profile(bool powered);
+int set_profile_int(bool powered, const char *field);
 bool set_get_bool(const char *key);
 int set_get_enum(const char *key);
 int set_put(const char *key, const char *val);

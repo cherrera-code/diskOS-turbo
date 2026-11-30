@@ -231,6 +231,19 @@ int set_get_int(const char *key)
 	return v ? atoi(v) : 0;
 }
 
+const char *set_profile(bool powered)
+{
+	return set_get(powered ? "power.charger" : "power.battery");
+}
+
+int set_profile_int(bool powered, const char *field)
+{
+	char key[64];
+
+	snprintf(key, sizeof(key), "power.%s.%s", set_profile(powered), field);
+	return set_get_int(key);
+}
+
 bool set_get_bool(const char *key)
 {
 	const char *v = set_get(key);

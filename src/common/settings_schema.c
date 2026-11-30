@@ -5,12 +5,13 @@
 #define E(k, d, ch, pg, lb) { .key = k, .type = SET_ENUM, .def = d, .choices = ch, .page = pg, .label = lb }
 #define S(k, d, pg, lb) { .key = k, .type = SET_STR, .def = d, .page = pg, .label = lb }
 
-#define PROFILE(p, dim, off, idle, wifi, bt, anim) \
+#define PROFILE(p, dim, off, idle, wifi, bt, dac, anim) \
 	I("power." p ".dim_s", dim, 0, 600, 5, "power." p, "Dim screen after", "s"), \
 	I("power." p ".off_s", off, 0, 3600, 5, "power." p, "Screen off after", "s"), \
 	I("power." p ".idle_off_min", idle, 0, 240, 5, "power." p, "Power off when idle", "min"), \
 	I("power." p ".wifi_idle_min", wifi, 0, 240, 5, "power." p, "Wi-Fi off when unused", "min"), \
 	I("power." p ".bt_idle_min", bt, 0, 240, 5, "power." p, "Bluetooth off when unused", "min"), \
+	I("power." p ".dac_off_s", dac, 0, 600, 10, "power." p, "DAC power-down when idle", "s"), \
 	B("power." p ".anim", anim, "power." p, "Animations")
 
 #define ACTIONS "none=Nothing|play_pause=Play / pause|next=Next track|prev=Previous track|vol_up=Volume up|" \
@@ -75,7 +76,6 @@ const struct set_def set_defs[] = {
 	B("audio.spdif", "0", "audio", "S/PDIF output (3.5 mm)"),
 	B("audio.pause_bt_loss", "1", "audio", "Pause when Bluetooth disconnects"),
 	B("audio.pause_jack_out", "1", "audio", "Pause when headphones unplugged"),
-	I("audio.dac_idle_off", "0", 0, 600, 10, "audio", "DAC power-down when idle", "s"),
 
 	S("eq.dac", "", "", "Equalizer: headphones"),
 	S("eq.spdif", "", "", "Equalizer: S/PDIF"),
@@ -95,10 +95,10 @@ const struct set_def set_defs[] = {
 
 	E("power.battery", "balanced", PROFILES, "power", "Profile on battery"),
 	E("power.charger", "performance", PROFILES, "power", "Profile on charger"),
-	PROFILE("saver", "10", "20", "10", "5", "10", "0"),
-	PROFILE("balanced", "20", "45", "30", "15", "30", "1"),
-	PROFILE("performance", "60", "300", "0", "0", "0", "1"),
-	PROFILE("custom", "30", "60", "60", "30", "0", "1"),
+	PROFILE("saver", "10", "20", "10", "5", "10", "60", "0"),
+	PROFILE("balanced", "20", "45", "30", "15", "30", "0", "1"),
+	PROFILE("performance", "60", "300", "0", "0", "0", "0", "1"),
+	PROFILE("custom", "30", "60", "60", "30", "0", "0", "1"),
 	I("power.lowbat_warn", "10", 0, 50, 1, "power", "Low battery warning", "%"),
 	I("power.lowbat_off", "3", 0, 20, 1, "power", "Power off at", "%"),
 	I("power.lowbat_mv", "3400", 3000, 3700, 50, "power", "Power off below", "mV"),

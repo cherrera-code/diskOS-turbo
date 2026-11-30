@@ -37,7 +37,7 @@ static int rate_code = -1;
 static int vol = VOL_DEFAULT, volpct = -1, balance;
 static int muted = -1;
 static int filter_applied = -1, dre_applied = -1;
-static long long release_at, off_at;
+static long long release_at, off_at, idle_since;
 static bool powered_down, spdif;
 
 static struct client {
@@ -189,7 +189,7 @@ static int dac_rate(unsigned hz)
 
 static int dac_off(void)
 {
-	off_at = 0;
+	off_at = idle_since = 0;
 	if (powered_down)
 		return 0;
 	dac_mute(1);
@@ -296,6 +296,12 @@ static void event_jack(void)
 	broadcast(line);
 }
 
+static void schedule_off(void)
+{
+	int idle = set_profile_int(power_on_charger(), "dac_off_s");
+	off_at = idle_since && idle > 0 ? idle_since + RELEASE_MS + idle * 1000LL : 0;
+}
+
 static void reload(void)
 {
 	settings_load(SETTINGS_PATH);
@@ -306,12 +312,7 @@ static void reload(void)
 		vol = pct_to_reg(volpct);
 	dac_apply_volume();
 	dac_filter_dre();
-}
-
-static void schedule_off(void)
-{
-	int idle = set_get_int("audio.dac_idle_off");
-	off_at = idle > 0 ? now_ms() + RELEASE_MS + idle * 1000LL : 0;
+	schedule_off();
 }
 
 static void handle(struct client *cl, char *line)
@@ -347,11 +348,12 @@ static void handle(struct client *cl, char *line)
 		reload();
 		r = 0;
 	} else if (!strcmp(cmd, "release")) {
-		release_at = muted ? 0 : now_ms() + RELEASE_MS;
+		idle_since = now_ms();
+		release_at = muted ? 0 : idle_since + RELEASE_MS;
 		schedule_off();
 		r = 0;
 	} else if (!strcmp(cmd, "rate")) {
-		release_at = off_at = 0;
+		release_at = off_at = idle_since = 0;
 		r = spdif ? -1 : dac_rate(strtoul(arg, NULL, 10));
 		dac_changed = true;
 	} else if (!strcmp(cmd, "mute")) {
@@ -359,7 +361,7 @@ static void handle(struct client *cl, char *line)
 		r = dac_mute(1);
 		dac_changed = true;
 	} else if (!strcmp(cmd, "unmute")) {
-		release_at = off_at = 0;
+		release_at = off_at = idle_since = 0;
 		r = spdif || rate_code < 0 ? -1 : dac_mute(0);
 		dac_changed = true;
 	} else if (!strcmp(cmd, "vol")) {
@@ -494,6 +496,8 @@ static void serve(int lfd)
 		if (now_ms() >= tick_at) {
 			if (power_tick())
 				event_bat();
+			if (idle_since)
+				schedule_off();
 			tick_at = now_ms() + POWER_TICK_MS;
 		}
 	}

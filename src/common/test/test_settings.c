@@ -26,6 +26,11 @@ int main(void)
 	CHECK(!set_get_bool("ui.index"));
 	CHECK(set_get_enum("audio.filter") == 0);
 	CHECK(set_get("nope") == NULL);
+	CHECK(set_profile_int(false, "dac_off_s") == 0);
+	CHECK(set_put("power.battery", "saver") == 0);
+	CHECK(set_profile_int(false, "dac_off_s") == 60);
+	CHECK(!strcmp(set_profile(true), "performance"));
+	CHECK(set_put("power.battery", "balanced") == 0);
 
 	CHECK(set_put("battery.limit", "45") == -2);
 	CHECK(set_put("battery.limit", "85") == 0);

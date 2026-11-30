@@ -154,7 +154,7 @@ Enter: Settings → System → USB storage… or USB DAC…, or `discfw mode sto
 - With a limit set, the ⚡ button in the shade charges to 100 % once. The limit is back after you unplug (`discfw charge full|limit`).
 - `battery.current`: normal (1.3 A) or reduced (0.6 A). `battery.temp_max`: stop charging above this battery temperature (0 = off). How it works: [STOCK_KERNEL.md](STOCK_KERNEL.md#charger-sgm41513).
 - Low battery: a warning at `power.lowbat_warn` %. At `power.lowbat_off` % or below `power.lowbat_mv`, a 30 s countdown, then power-off.
-- Power profiles: `power.battery` and `power.charger` pick saver, balanced, performance or custom (`power.<profile>.*`: dim and off timeouts, idle power-off, animations).
+- Power profiles: `power.battery` and `power.charger` pick saver, balanced, performance or custom (`power.<profile>.*`: dim and off timeouts, idle power-off, DAC power-down, animations). `dac_off_s` powers the DAC down after that many seconds without a DAC stream (Saver 60, others 0 = never); the first track after it starts ~1.3 s late, the time a full DAC init takes.
 - Standby is a clean power-off. The next start restores the queue, position, folder and screen.
 - Sleep timer: `discfw sleep MIN` on the player. `play.sleep_action` picks pause or power-off.
 - On the player: `discctl battery` prints `cap mv ma temp limit skip state vbus stage cycles health typec ichg`. States: `battery`, `charging`, `full`, `held` (stopped at the limit), `hot`, `idle`.
@@ -162,7 +162,7 @@ Enter: Settings → System → USB storage… or USB DAC…, or `discfw mode sto
 ## DAC and outputs
 
 - Unplugging the last headphone plug (3.5 mm or 4.4 mm) pauses playback (`audio.pause_jack_out`, on by default). Plugging it in again does not resume. Bluetooth is not affected.
-- `audio.balance`, `audio.filter`, `audio.dre`: DAC balance, digital filter and DRE. `audio.dac_idle_off` powers the DAC down after that many seconds without a DAC stream (default 0 = never; the first track after it starts ~1.5 s late, the time a full DAC init takes). Switching output to Bluetooth powers the DAC down at once.
+- `audio.balance`, `audio.filter`, `audio.dre`: DAC balance, digital filter and DRE. Switching output to Bluetooth powers the DAC down at once.
 - **S/PDIF:** `audio.spdif` sends coaxial S/PDIF out of the 3.5 mm jack instead of analog audio. Use a 3.5 mm to RCA coax cable to an external DAC. Unplug headphones first. The internal DAC is off, so the 4.4 mm jack is silent too. Output is 24-bit, 44.1–192 kHz (MPD resamples higher rates), at a fixed level: the volume does not change it. Changing the setting restarts MPD.
 - On the player, `discctl` talks to `discd`:
 

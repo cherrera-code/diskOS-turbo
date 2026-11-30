@@ -19,15 +19,12 @@ static bool pending_reboot;
 
 const char *power_profile(void)
 {
-	return set_get(sys.powered ? "power.charger" : "power.battery");
+	return set_profile(sys.powered);
 }
 
 int power_profile_int(const char *field)
 {
-	char key[64];
-
-	snprintf(key, sizeof(key), "power.%s.%s", power_profile(), field);
-	return set_get_int(key);
+	return set_profile_int(sys.powered, field);
 }
 
 void power_status(struct kvbuf *b)
