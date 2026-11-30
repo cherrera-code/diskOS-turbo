@@ -4,6 +4,7 @@
 #include <mpd/client.h>
 #include <stdio.h>
 #include <string.h>
+#include <syslog.h>
 
 #define DAC_DEFAULT 50
 #define BT_DEFAULT 50
@@ -35,6 +36,12 @@ static void apply_hw(void)
 		hw_volpct(sys.volume);
 }
 
+static void park_dac(void)
+{
+	if (sys.output == OUT_BT && !sys.fake_hw && hw_request("off", NULL, 0))
+		logmsg(LOG_WARNING, "discd off failed");
+}
+
 static void announce(void)
 {
 	struct kvbuf b;
@@ -62,6 +69,7 @@ void volume_init(void)
 void volume_reapply(void)
 {
 	apply_hw();
+	park_dac();
 }
 
 void volume_on_mpd_connect(void)
@@ -120,5 +128,6 @@ void volume_output_changed(void)
 	sys.volume = stored();
 	push_to_mpd();
 	apply_hw();
+	park_dac();
 	announce();
 }

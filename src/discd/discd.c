@@ -22,6 +22,7 @@
 #define VOL_DEFAULT 0x50
 #define VOL_STEP 4
 #define VOL_MUTE 0xff
+#define INIT_FILTER 2
 #define RELEASE_MS 500
 #define POWER_TICK_MS 5000
 #define JACK_TICK_MS 250
@@ -131,7 +132,7 @@ static void dac_filter_dre(void)
 
 	if (powered_down)
 		return;
-	if (filter >= 0 && filter != filter_applied && (filter || filter_applied > 0)) {
+	if (filter >= 0 && filter != filter_applied) {
 		if (!set_u8(fda, CS43131A_SET_FILTER, filter, "A filter") && !set_u8(fdc, CS43131C_SET_FILTER, filter, "C filter"))
 			filter_applied = filter;
 	}
@@ -153,17 +154,20 @@ static int dac_open(void)
 	}
 	muted = -1;
 	rate_code = -1;
-	filter_applied = dre_applied = -1;
+	filter_applied = INIT_FILTER;
+	dre_applied = -1;
 	return dac_mute(1);
 }
 
 static int dac_rate(unsigned hz)
 {
 	int code = rate_to_code(hz);
+	long long woke = 0;
+
 	if (code < 0)
 		return -1;
 	if (powered_down) {
-		syslog(LOG_INFO, "waking DAC: full init");
+		woke = now_ms();
 		if (dac_open())
 			return -1;
 		powered_down = false;
@@ -176,17 +180,23 @@ static int dac_rate(unsigned hz)
 	if (set_u8(fda, CS43131A_SET_SRATE, code, "A srate") || set_u8(fdc, CS43131C_SET_SRATE, code, "C srate"))
 		return -1;
 	rate_code = code;
-	syslog(LOG_INFO, "rate %u (code %d)", hz, code);
+	if (woke)
+		syslog(LOG_INFO, "rate %u (code %d), DAC woke in %lld ms", hz, code, now_ms() - woke);
+	else
+		syslog(LOG_INFO, "rate %u (code %d)", hz, code);
 	return 0;
 }
 
 static int dac_off(void)
 {
+	off_at = 0;
+	if (powered_down)
+		return 0;
 	dac_mute(1);
 	rate_code = -1;
-	off_at = 0;
-	if (xioctl(fda, CS43131_POWER_DOWN, NULL, "power down"))
-		return -1;
+	close(fda);
+	close(fdc);
+	fda = fdc = -1;
 	powered_down = true;
 	return 0;
 }

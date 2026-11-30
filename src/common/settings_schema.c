@@ -75,7 +75,7 @@ const struct set_def set_defs[] = {
 	B("audio.spdif", "0", "audio", "S/PDIF output (3.5 mm)"),
 	B("audio.pause_bt_loss", "1", "audio", "Pause when Bluetooth disconnects"),
 	B("audio.pause_jack_out", "1", "audio", "Pause when headphones unplugged"),
-	I("audio.dac_idle_off", "0", 0, 600, 10, "audio", "DAC power-down when idle (experimental)", "s"),
+	I("audio.dac_idle_off", "0", 0, 600, 10, "audio", "DAC power-down when idle", "s"),
 
 	S("eq.dac", "", "", "Equalizer: headphones"),
 	S("eq.spdif", "", "", "Equalizer: S/PDIF"),

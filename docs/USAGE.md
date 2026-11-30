@@ -162,7 +162,7 @@ Enter: Settings → System → USB storage… or USB DAC…, or `discfw mode sto
 ## DAC and outputs
 
 - Unplugging the last headphone plug (3.5 mm or 4.4 mm) pauses playback (`audio.pause_jack_out`, on by default). Plugging it in again does not resume. Bluetooth is not affected.
-- `audio.balance`, `audio.filter`, `audio.dre`: DAC balance, digital filter and DRE. `audio.dac_idle_off` powers the DAC down after that many seconds of idle (experimental).
+- `audio.balance`, `audio.filter`, `audio.dre`: DAC balance, digital filter and DRE. `audio.dac_idle_off` powers the DAC down after that many seconds without a DAC stream (default 0 = never; the first track after it starts ~1.5 s late, the time a full DAC init takes). Switching output to Bluetooth powers the DAC down at once.
 - **S/PDIF:** `audio.spdif` sends coaxial S/PDIF out of the 3.5 mm jack instead of analog audio. Use a 3.5 mm to RCA coax cable to an external DAC. Unplug headphones first. The internal DAC is off, so the 4.4 mm jack is silent too. Output is 24-bit, 44.1–192 kHz (MPD resamples higher rates), at a fixed level: the volume does not change it. Changing the setting restarts MPD.
 - On the player, `discctl` talks to `discd`:
 

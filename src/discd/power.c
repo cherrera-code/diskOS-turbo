@@ -27,7 +27,7 @@
 #define TEMP_HYST 30
 #define GAUGE_ADDR 0x64
 #define GAUGE_CURRENT 0x0e
-#define GAUGE_COUNT_UA 160
+#define GAUGE_COUNT_UA 783
 
 static const char *const stage_names[] = { "none", "pre", "fast", "done" };
 static const char *const vbus_names[] = { "none", "sdp", "adapter", "3", "4", "5", "6", "otg" };

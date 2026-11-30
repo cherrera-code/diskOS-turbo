@@ -59,7 +59,9 @@ Sample rate codes (`SP_SRATE`, same on both chips):
 
 Rules (`discd` follows them):
 
-- Open both nodes once and keep them open. Opening runs a full chip init with about 0.5 s of sleeps.
+- Opening runs a full chip init (about 0.5 s of sleeps) and sets both chips' filter to 2.
+- Closing `/dev/cs43131` is the deepest power-down: it mutes and powers down both chips, sets RST and PWR_EN low, then turns the amplifiers off (≈ 0.29 s). `_IO(0x30)` is the same but keeps RST and PWR_EN high. Closing `/dev/cs43131c` does nothing.
+- So discd keeps both nodes open while the DAC is in use and closes them to power it down. A cold start (open, filter, rate) takes ≈ 1.2 s, against 1.5 s for `_IO(0x30)` then close and reopen.
 - Rate change: chip A first, then chip C. Only `SP_SRATE` changes; the clock setup is the same for the 44.1 kHz and 48 kHz families.
 - Never set the same rate again: chip C's rate ioctl always sleeps 150 ms.
 - Volume is attenuation in 0.5 dB steps: `0x00` = 0 dB, `0xFF` = most quiet.
@@ -116,7 +118,7 @@ discd's charge control, every 5 s (`src/discd/power.c`):
 
 `/sys/class/power_supply/cw221X-bat/`: `capacity` (%), `voltage_now` (µV), `current_now` (always 0, on battery too), `temp` (0.1 °C), `cycle_count`, `health`. There is no `status` or `online` file and no charger power supply, so discd reads the charging state from the charger's `REG08`.
 
-The battery current is in register 0x0E: signed 16-bit, big-endian, negative while discharging. discd reads it over I2C (`ma`). From a shell: `i2ctransfer -f -y 2 w1@0x64 0x0e r2`. discd assumes a 10 mΩ sense resistor (one count = 0.16 mA). The readings look about 5× too low (voltage steps and the rate of charge loss do not match), so the real resistor is probably smaller. Not calibrated yet.
+The battery current is in register 0x0E: signed 16-bit, big-endian, negative while discharging. discd reads it over I2C (`ma`). From a shell: `i2ctransfer -f -y 2 w1@0x64 0x0e r2`. One count = 0.783 mA, which fits a 2 mΩ sense resistor. This was calibrated against the charger's regulated charge current: 600 mA read 765 counts and 1320 mA read 1687, with the input limit raised so the input didn't cap the charge (REG0A showed no DPM). With charging held on USB it reads 2 counts. A 10 mΩ assumption (0.16 mA per count) reads 4.9× low.
 
 ## USB-C: AW35615
 

@@ -195,6 +195,6 @@ The skip, boot, memory and stability rows are from 2026-11-25, before the curren
 - **USB DAC:** native DSD (the gadget's alt setting 2) and DoP.
 - **4.4 mm plug detect:** test with a real plug (ADC channel 2, stock thresholds).
 - **Settings that do nothing yet:** [USAGE.md](USAGE.md#settings).
-- **Power:** Wi-Fi and Bluetooth off when unused, stop the display engine while the screen is off, DAC off when idle (`audio.dac_idle_off`, experimental). Calibrate the battery current reading ([STOCK_KERNEL.md](STOCK_KERNEL.md#fuel-gauge-cw2217)).
+- **Power:** Wi-Fi and Bluetooth off when unused, stop the display engine while the screen is off, DAC off on Bluetooth output and, optionally, when idle (`audio.dac_idle_off`, off by default). Calibrate the battery current reading ([STOCK_KERNEL.md](STOCK_KERNEL.md#fuel-gauge-cw2217)).
 - **Ideas the open user space allows:** audio streaming over the network (RTP), more MPD plugins.
 - **Mainline kernel:** [MAINLINE.md](MAINLINE.md).
