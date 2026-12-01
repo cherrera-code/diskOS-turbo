@@ -150,6 +150,9 @@ static void on_line(struct lconn *c, char *line, void *arg)
 		kv_get(line, "out", v, sizeof(v));
 		app.sys.out_bt = !strcmp(v, "bt");
 		app_notify(EV_VOLUME);
+		kv_get(line, "src", v, sizeof(v));
+		if (!strcmp(v, "headset"))
+			ui_volume_overlay();
 	} else if (!strcmp(tag, "!bat")) {
 		parse_bat(line);
 	} else if (!strcmp(tag, "!bt")) {

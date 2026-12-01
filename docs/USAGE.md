@@ -116,7 +116,7 @@ Lyrics are read from the card only (no internet). Synced lyrics win over plain t
 ## MPD
 
 - MPD listens on TCP port 6600 (`net.mpd`, optional password `net.mpd_password`) and on `/run/mpd.sock`. Any MPD client can control the player.
-- The volume is MPD's volume, so every client controls it. `audio.dac_range` (dB) and `audio.vol_max` map it to the DAC. The volume is kept per output and per Bluetooth device.
+- The volume is MPD's volume, so every client controls it. `audio.dac_range` (dB) and `audio.vol_max` map it to the DAC. The volume is kept per output and per Bluetooth device. With Bluetooth absolute volume, see below.
 - On the player: `mpc -h /run/mpd.sock status`.
 
 ## Bluetooth headphones
@@ -126,6 +126,7 @@ Lyrics are read from the card only (no internet). Synced lyrics win over plain t
 - When headphones connect, MPD switches to them. When they disconnect, playback pauses, so no sound comes from the jack unexpectedly. Paired headphones reconnect by themselves.
 - Headphone battery: in the status bar, on the lock screen and in the device list, with a warning at 20 %. Headphones send it over the hands-free link (HFP), so `bt.battery` (on by default) also opens an HFP link, never call audio. Turn it off for A2DP only.
 - Headphone buttons (AVRCP): play, pause, next and previous track.
+- **Absolute volume** (`bt.abs_volume`, off by default): the volume goes to the headphones' own amplifier over AVRCP (0–127) instead of scaling the audio, and the headphones' volume buttons move the player's volume. It starts about 3 s after connecting, once the headphones report their volume. Turning it on can make the sound louder at the same percentage (the software attenuation goes away), so lower the volume first. MPD's Bluetooth volume then stays at 100 %, so other MPD clients show 100; a volume they set still reaches the headphones. Headphones without it fall back to software volume ("no absolute volume" toast). Turning the setting off sets the headphones to full and returns to software volume. Devices → Details shows the state; on the player: `discfw bt absvol`.
 
 ### Codecs
 

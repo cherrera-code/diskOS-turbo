@@ -1,6 +1,7 @@
 #include "discsys.h"
 
 #include <disc/settings.h>
+#include <errno.h>
 #include <gio/gio.h>
 #include <mpd/client.h>
 #include <stdio.h>
@@ -13,6 +14,8 @@
 #define PLAYER_IFACE "org.mpris.MediaPlayer2.Player"
 #define A2DP_SINK "0000110b-0000-1000-8000-00805f9b34fb"
 #define BA_PCM "org.bluealsa.PCM1"
+#define TRANSPORT_IFACE "org.bluez.MediaTransport1"
+#define CONTROL_IFACE "org.bluez.MediaControl1"
 #define FAKE_MAC "00:11:22:33:44:55"
 #define CALL_MS 30000
 #define UPDATE_MS 200
@@ -26,6 +29,7 @@
 #define SWITCH_TRIES 2
 #define RECONNECT_MS 3000
 #define RECONNECT_TRIES 3
+#define ABS_SETTLE_MS 1000
 
 static GDBusObjectManager *om, *ba_om;
 static GDBusConnection *bus;
@@ -40,6 +44,14 @@ static struct {
 	int tries;
 	bool switching;
 } a2dp;
+
+static struct {
+	char path[160];
+	int level;
+	gint64 control_since;
+	bool ready;
+	guint src;
+} tr = { .level = -1 };
 
 static const char *const best_codecs[] = { "aptX-HD", "aptX", "AAC", "SBC" };
 static const char *const all_codecs[] = { "LDAC", "aptX-HD", "aptX", "AAC", "Opus", "SBC" };
@@ -233,6 +245,8 @@ static int prop_int(GDBusProxy *p, const char *name, int def)
 		r = g_variant_get_int16(v);
 	else if (v && g_variant_is_of_type(v, G_VARIANT_TYPE_BYTE))
 		r = g_variant_get_byte(v);
+	else if (v && g_variant_is_of_type(v, G_VARIANT_TYPE_UINT16))
+		r = g_variant_get_uint16(v);
 	if (v)
 		g_variant_unref(v);
 	return r;
@@ -348,6 +362,8 @@ static void headset_set(const char *mac, const char *name, int bat)
 	}
 }
 
+static void transport_scan(void);
+
 static gboolean headset_update(gpointer data)
 {
 	GList *objs = om ? g_dbus_object_manager_get_objects(om) : NULL;
@@ -371,6 +387,7 @@ static gboolean headset_update(gpointer data)
 	}
 	g_list_free_full(objs, g_object_unref);
 	headset_set(mac, name, bat);
+	transport_scan();
 	return G_SOURCE_REMOVE;
 }
 
@@ -616,6 +633,7 @@ static void codec_fields(struct kvbuf *b, const char *mac)
 	if (a2dp.path[0] && !g_ascii_strcasecmp(mac, a2dp.mac)) {
 		kv_str(b, "codec", a2dp.codec);
 		kv_str(b, "codecs", a2dp.codecs);
+		kv_str(b, "absvol", volume_abs_status());
 	}
 }
 
@@ -646,6 +664,8 @@ static void on_props(GDBusObjectManagerClient *m, GDBusObjectProxy *o, GDBusProx
 	(void)data;
 	if (!strcmp(name, "org.bluez.Device1") || !strcmp(name, "org.bluez.Battery1"))
 		schedule_update();
+	else if (!strcmp(name, TRANSPORT_IFACE) || !strcmp(name, CONTROL_IFACE))
+		transport_scan();
 }
 
 static gboolean reconnect(gpointer data);
@@ -721,6 +741,7 @@ void bt_init(void)
 		snprintf(a2dp.codecs, sizeof(a2dp.codecs), "SBC,aptX,aptX-HD,LDAC");
 		snprintf(a2dp.codec, sizeof(a2dp.codec), "%s", codec_wanted());
 		snprintf(sys.bt_codec, sizeof(sys.bt_codec), "%s", a2dp.codec);
+		tr.level = 64;
 		return;
 	}
 	g_dbus_object_manager_client_new_for_bus(G_BUS_TYPE_SYSTEM, G_DBUS_OBJECT_MANAGER_CLIENT_FLAGS_NONE, "org.bluez", "/",
@@ -747,6 +768,127 @@ static GDBusProxy *device(const char *mac)
 	}
 	g_list_free_full(objs, g_object_unref);
 	return found;
+}
+
+static gboolean settle_due(gpointer data)
+{
+	(void)data;
+	tr.src = 0;
+	transport_scan();
+	return G_SOURCE_REMOVE;
+}
+
+static void transport_scan(void)
+{
+	GDBusProxy *d = om && sys.bt_dev[0] ? device(sys.bt_dev) : NULL;
+	char path[sizeof(tr.path)] = "";
+	int level = -1, prev = tr.level;
+	bool control = false, ready;
+	gint64 age;
+
+	if (d) {
+		const char *dev = g_dbus_proxy_get_object_path(d);
+		size_t n = strlen(dev);
+		GDBusInterface *c = g_dbus_object_manager_get_interface(om, dev, CONTROL_IFACE);
+		GList *objs = g_dbus_object_manager_get_objects(om);
+		if (c) {
+			control = prop_bool(G_DBUS_PROXY(c), "Connected");
+			g_object_unref(c);
+		}
+		for (GList *l = objs; l && !path[0]; l = l->next) {
+			const char *p = g_dbus_object_get_object_path(l->data);
+			GDBusProxy *t;
+			if (strncmp(p, dev, n) || p[n] != '/' || !(t = iface_of(l->data, TRANSPORT_IFACE)))
+				continue;
+			snprintf(path, sizeof(path), "%s", p);
+			level = prop_int(t, "Volume", -1);
+			g_object_unref(t);
+		}
+		g_list_free_full(objs, g_object_unref);
+		g_object_unref(d);
+	}
+	if (!control)
+		tr.control_since = 0;
+	else if (!tr.control_since)
+		tr.control_since = now_ms();
+	age = control ? now_ms() - tr.control_since : -1;
+	if (path[0] && level >= 0 && age >= 0 && age < ABS_SETTLE_MS && !tr.src)
+		tr.src = g_timeout_add((guint)(ABS_SETTLE_MS - age), settle_due, NULL);
+	ready = path[0] && level >= 0 && age >= ABS_SETTLE_MS;
+	snprintf(tr.path, sizeof(tr.path), "%s", path);
+	tr.level = level;
+	if (ready != tr.ready) {
+		tr.ready = ready;
+		logmsg(LOG_INFO, "bluetooth: AVRCP volume %s, headset at %d", ready ? "ready" : "gone", level);
+		volume_abs_sync();
+	} else if (ready && level != prev) {
+		volume_on_headset(level);
+	}
+}
+
+static gboolean abs_done_later(gpointer data)
+{
+	volume_abs_done(GPOINTER_TO_INT(data));
+	return G_SOURCE_REMOVE;
+}
+
+static void abs_set_done(GObject *src, GAsyncResult *res, gpointer data)
+{
+	GError *e = NULL;
+	GVariant *v = g_dbus_connection_call_finish(G_DBUS_CONNECTION(src), res, &e);
+	int err = 0;
+
+	(void)data;
+	if (v)
+		g_variant_unref(v);
+	if (e) {
+		logmsg(LOG_WARNING, "bluetooth: headset volume: %s", e->message);
+		err = strstr(e->message, "(-95)") ? -ENOTSUP : -EIO;
+		g_error_free(e);
+	}
+	volume_abs_done(err);
+}
+
+bool bt_abs_ready(void)
+{
+	return sys.fake_hw ? sys.bt_dev[0] != 0 : tr.ready;
+}
+
+int bt_abs_level(void)
+{
+	return tr.level;
+}
+
+void bt_abs_set(int level)
+{
+	if (sys.fake_hw) {
+		tr.level = level;
+		g_idle_add(abs_done_later, GINT_TO_POINTER(0));
+	} else if (!bus || !tr.path[0]) {
+		g_idle_add(abs_done_later, GINT_TO_POINTER(-ENODEV));
+	} else {
+		g_dbus_connection_call(bus, "org.bluez", tr.path, "org.freedesktop.DBus.Properties", "Set",
+				       g_variant_new("(ssv)", TRANSPORT_IFACE, "Volume", g_variant_new_uint16((guint16)level)), NULL,
+				       G_DBUS_CALL_FLAGS_NONE, 5000, NULL, abs_set_done, NULL);
+	}
+}
+
+static void abs_fields(struct kvbuf *out, const char *arg)
+{
+	struct kvbuf b;
+
+	if (sys.fake_hw && arg && arg[0]) {
+		tr.level = atoi(arg);
+		volume_on_headset(tr.level);
+	}
+	kv_init(&b);
+	kv_raw(&b, "= absvol");
+	kv_str(&b, "status", volume_abs_status());
+	kv_int(&b, "level", tr.level);
+	kv_str(&b, "transport", tr.path);
+	kv_end(&b);
+	kv_append(out, b.s);
+	kv_free(&b);
 }
 
 static void reconnect_done(GObject *src, GAsyncResult *res, gpointer data)
@@ -961,6 +1103,10 @@ int bt_command(const char *verb, const char *mac, const char *arg, struct kvbuf 
 	}
 	if (!strcmp(verb, "codec"))
 		return codec_set(mac, arg, err, errlen);
+	if (!strcmp(verb, "absvol")) {
+		abs_fields(out, mac);
+		return 0;
+	}
 	if (!om || !(a = adapter())) {
 		snprintf(err, errlen, "Bluetooth is off");
 		return -1;
@@ -992,7 +1138,7 @@ int bt_command(const char *verb, const char *mac, const char *arg, struct kvbuf 
 		g_dbus_proxy_call(a, "RemoveDevice", g_variant_new("(o)", g_dbus_proxy_get_object_path(d)), G_DBUS_CALL_FLAGS_NONE,
 				  5000, NULL, toast_result, "Forget");
 	} else {
-		snprintf(err, errlen, "usage: bt list|scan [SECS]|pair|connect|disconnect|forget MAC|codec MAC NAME");
+		snprintf(err, errlen, "usage: bt list|scan [SECS]|pair|connect|disconnect|forget MAC|codec MAC NAME|absvol [LEVEL]");
 		g_object_unref(d);
 		g_object_unref(a);
 		return -1;

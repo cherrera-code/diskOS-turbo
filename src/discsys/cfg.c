@@ -124,6 +124,8 @@ static void apply(const char *key)
 		tz_apply();
 	else if (prefix(key, "eq."))
 		eq_apply();
+	else if (!strcmp(key, "bt.abs_volume"))
+		volume_abs_sync();
 	else if (!strcmp(key, "wifi.enabled") || !strcmp(key, "bt.enabled") || prefix(key, "net.") || !strcmp(key, "bt.battery") ||
 		 !strcmp(key, "bt.sbc_quality") || !strcmp(key, "bt.ldac_quality"))
 		spawn_apply(key);

@@ -389,7 +389,7 @@ static lv_obj_t *wifi_create(void *arg)
 const struct screen_ops scr_wifi = { .name = "wifi", .create = wifi_create };
 
 struct dev {
-	char mac[24], name[128], codec[16], codec_pref[16], codecs[64];
+	char mac[24], name[128], codec[16], codec_pref[16], codecs[64], absvol[16];
 	bool paired, connected, audio;
 	int rssi, battery;
 };
@@ -444,6 +444,8 @@ static void bt_load(struct bt *b)
 			if (!kv_get(line, "codec_pref", d->codec_pref, sizeof(d->codec_pref)))
 				snprintf(d->codec_pref, sizeof(d->codec_pref), "auto");
 			kv_get(line, "codecs", d->codecs, sizeof(d->codecs));
+			if (!kv_get(line, "absvol", d->absvol, sizeof(d->absvol)))
+				snprintf(d->absvol, sizeof(d->absvol), "—");
 		}
 	}
 	free(r);
@@ -536,9 +538,9 @@ static void bt_details(struct bt *b)
 	if (d->rssi)
 		snprintf(rssi, sizeof(rssi), "%d dBm", d->rssi);
 	snprintf(buf, sizeof(buf),
-		 "Name: %s\nAddress: %s\nPaired: %s\nConnected: %s\nAudio output: %s\nCodec: %s\nCodec setting: %s\nBattery: %s\nSignal: %s",
+		 "Name: %s\nAddress: %s\nPaired: %s\nConnected: %s\nAudio output: %s\nCodec: %s\nCodec setting: %s\nAbsolute volume: %s\nBattery: %s\nSignal: %s",
 		 d->name, d->mac, d->paired ? "yes" : "no", d->connected ? "yes" : "no", d->audio ? "yes" : "no",
-		 d->codec[0] ? codec_label(d->codec) : "—", codec_label(d->codec_pref), bat, rssi);
+		 d->codec[0] ? codec_label(d->codec) : "—", codec_label(d->codec_pref), d->absvol, bat, rssi);
 	ui_info("Device", buf);
 }
 

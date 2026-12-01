@@ -141,6 +141,7 @@ const struct set_def set_defs[] = {
 	B("bt.enabled", "0", "bluetooth", "Bluetooth"),
 	B("bt.autoreconnect", "1", "bluetooth", "Reconnect automatically"),
 	B("bt.battery", "1", "bluetooth", "Headphone battery"),
+	B("bt.abs_volume", "0", "bluetooth", "Absolute volume"),
 	E("bt.sbc_quality", "high", "high=High (345 kbps)|xq=XQ (452 kbps)|xq+=XQ+ (551 kbps)", "bluetooth", "SBC quality"),
 	E("bt.ldac_quality", "abr", "abr=Adaptive (330–990 kbps)|high=High (990 kbps)|standard=Standard (660 kbps)|mobile=Mobile (330 kbps)", "bluetooth", "LDAC quality"),
 };
