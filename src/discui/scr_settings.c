@@ -754,13 +754,10 @@ static void fetch_battery(struct spage *p)
 
 static void refresh(struct spage *p)
 {
-	int first = vlist_first(p->list);
-
 	if (!strcmp(p->id, "battery"))
 		fetch_battery(p);
 	build(p);
 	vlist_reload(p->list);
-	vlist_scroll_to(p->list, first, false);
 }
 
 static void timer_cb(lv_timer_t *t)

@@ -226,12 +226,10 @@ static const struct vlist_ops outs_ops = { .count = outs_count, .row = outs_row,
 static void outs_refresh(uint32_t evs, void *ctx)
 {
 	struct outs *o = ctx;
-	int first = vlist_first(o->list);
 
 	(void)evs;
 	build(o);
 	vlist_reload(o->list);
-	vlist_scroll_to(o->list, first, false);
 }
 
 static void outs_delete(lv_event_t *e)
@@ -482,12 +480,10 @@ static const struct vlist_ops plist_ops = { .count = plist_count, .row = plist_r
 static void plist_refresh(uint32_t evs, void *ctx)
 {
 	struct plist *p = ctx;
-	int first = vlist_first(p->list);
 
 	(void)evs;
 	plist_build(p);
 	vlist_reload(p->list);
-	vlist_scroll_to(p->list, first, false);
 }
 
 static void plist_delete(lv_event_t *e)

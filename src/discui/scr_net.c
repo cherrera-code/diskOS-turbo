@@ -174,11 +174,8 @@ static void wifi_details(struct wifi *w)
 
 static void wifi_refresh(struct wifi *w)
 {
-	int first = vlist_first(w->list);
-
 	wifi_load(w);
 	vlist_reload(w->list);
-	vlist_scroll_to(w->list, first, false);
 }
 
 static void wifi_connect(struct wifi *w, const char *ssid, const char *pass, bool hidden)
@@ -467,12 +464,9 @@ static int cmp_dev(const void *x, const void *y)
 
 static void bt_refresh(struct bt *b)
 {
-	int first = vlist_first(b->list);
-
 	bt_load(b);
 	qsort(b->v, b->n, sizeof(b->v[0]), cmp_dev);
 	vlist_reload(b->list);
-	vlist_scroll_to(b->list, first, false);
 }
 
 static int bt_count(void *ctx)
