@@ -46,6 +46,7 @@ replaygain "$rg"
 volume_normalization "no"
 max_connections "16"
 max_playlist_length "65536"
+audio_buffer_size "2 MB"
 local_permissions "read,add,control,admin"
 playlist_plugin {
 	name "cue"

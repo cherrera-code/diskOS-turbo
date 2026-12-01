@@ -39,7 +39,7 @@ static const struct page_def pages[] = {
 enum kind { R_SET, R_ACTION, R_INFO, R_PAGE, R_KV, R_HEADER };
 
 enum action {
-	A_SCAN, A_RESCAN, A_LIB_RESET, A_STORAGE, A_USBDAC, A_REBOOT, A_POWEROFF, A_RESTART_UI, A_RESET_UI, A_RESET_SETTINGS, A_ZONE, A_PROFILE,
+	A_SCAN, A_RESCAN, A_LIB_RESET, A_STORAGE, A_USBDAC, A_REBOOT, A_POWEROFF, A_RESET_UI, A_RESET_SETTINGS, A_ZONE, A_PROFILE,
 	A_SLEEP, A_WIFI, A_BT, A_EQ, A_SETTIME, A_BTRX, A_SOURCE, A_LICENSE, A_BLOBS, A_OSS
 };
 
@@ -230,14 +230,13 @@ static void battery_rows(struct spage *p)
 
 static void system_rows(struct spage *p)
 {
-	add_action(p, A_RESTART_UI, "Restart interface", NULL);
-	add_action(p, A_RESET_UI, "Forget folder positions…", NULL);
-	add_action(p, A_RESET_SETTINGS, "Reset all settings…", NULL);
 	add_action(p, A_STORAGE, "USB storage…", NULL);
 	add_action(p, A_USBDAC, "USB DAC…", NULL);
 	add_action(p, A_BTRX, "Bluetooth receiver…", NULL);
 	add_action(p, A_REBOOT, "Reboot", NULL);
 	add_action(p, A_POWEROFF, "Power off", NULL);
+	add_action(p, A_RESET_UI, "Forget folder positions…", NULL);
+	add_action(p, A_RESET_SETTINGS, "Reset all settings…", NULL);
 }
 
 static void version_text(char *out, size_t len)
@@ -281,6 +280,22 @@ static bool space_text(const char *path, char *out, size_t len)
 	size_text(total, sizeof(total), (unsigned long long)vs.f_blocks * vs.f_frsize);
 	snprintf(out, len, "%s free of %s", avail, total);
 	return true;
+}
+
+static unsigned long long mem_available(const struct sysinfo *si)
+{
+	FILE *f = fopen("/proc/meminfo", "r");
+	char line[96];
+	unsigned long long kb;
+
+	while (f && fgets(line, sizeof(line), f))
+		if (sscanf(line, "MemAvailable: %llu kB", &kb) == 1) {
+			fclose(f);
+			return kb << 10;
+		}
+	if (f)
+		fclose(f);
+	return (unsigned long long)(si->freeram + si->bufferram) * si->mem_unit;
 }
 
 static bool is_mount(const char *path)
@@ -386,7 +401,7 @@ static void about_rows(struct spage *p)
 	else
 		snprintf(line, sizeof(line), "%ld min", m);
 	add_kv(p, "Uptime", line);
-	snprintf(line, sizeof(line), "%llu MB free of %llu MB", (si.freeram + si.bufferram) * unit >> 20, si.totalram * unit >> 20);
+	snprintf(line, sizeof(line), "%llu MB available of %llu MB", mem_available(&si) >> 20, si.totalram * unit >> 20);
 	add_kv(p, "Memory", line);
 	if (space_text(disc_data_path("."), line, sizeof(line)))
 		add_kv(p, "Internal storage", line);
@@ -702,8 +717,6 @@ static void click(void *ctx, int idx)
 	case A_POWEROFF:
 		ui_confirm("Power off now?", "Power off", do_power, "poweroff");
 		break;
-	case A_RESTART_UI:
-		ui_restart();
 	case A_RESET_UI:
 		ui_confirm("Forget remembered folder positions and playlist order?", "Forget", reset_ui, NULL);
 		break;

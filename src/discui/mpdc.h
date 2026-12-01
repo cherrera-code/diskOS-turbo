@@ -13,6 +13,7 @@ struct item {
 struct items {
 	struct item *v;
 	int n, cap;
+	struct strpool *pool;
 };
 
 void items_free(struct items *it);

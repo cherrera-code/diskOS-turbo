@@ -4,6 +4,7 @@
 #include <disc/conn.h>
 #include <disc/mpddb.h>
 #include <disc/paths.h>
+#include <disc/strpool.h>
 #include <disc/text.h>
 #include <poll.h>
 #include <stdio.h>
@@ -28,8 +29,20 @@ static char *xstrdup(const char *s)
 	return strdup(s ? s : "");
 }
 
-static void item_free(struct item *x)
+static char *item_str(struct items *it, const char *s)
 {
+	return it->pool ? strpool_add(it->pool, s) : xstrdup(s);
+}
+
+static char *item_shared(struct items *it, const char *s)
+{
+	return it->pool ? strpool_intern(it->pool, s) : xstrdup(s);
+}
+
+static void item_free(const struct items *it, struct item *x)
+{
+	if (it->pool)
+		return;
 	free(x->uri);
 	free(x->title);
 	free(x->artist);
@@ -37,13 +50,19 @@ static void item_free(struct item *x)
 	free(x->albumartist);
 }
 
+static void items_pooled(struct items *it)
+{
+	memset(it, 0, sizeof(*it));
+	it->pool = strpool_new();
+}
+
 void items_free(struct items *it)
 {
 	for (int i = 0; i < it->n; i++)
-		item_free(&it->v[i]);
+		item_free(it, &it->v[i]);
 	free(it->v);
-	it->v = NULL;
-	it->n = it->cap = 0;
+	strpool_free(it->pool);
+	memset(it, 0, sizeof(*it));
 }
 
 static struct item *items_grow(struct items *it)
@@ -60,12 +79,12 @@ static void items_add(struct items *it, const struct mpd_song *s)
 	struct item *x = items_grow(it);
 	const char *t;
 
-	x->uri = xstrdup(mpd_song_get_uri(s));
+	x->uri = item_str(it, mpd_song_get_uri(s));
 	t = mpd_song_get_tag(s, MPD_TAG_TITLE, 0);
-	x->title = t ? xstrdup(t) : NULL;
-	x->artist = xstrdup(mpd_song_get_tag(s, MPD_TAG_ARTIST, 0));
-	x->album = xstrdup(mpd_song_get_tag(s, MPD_TAG_ALBUM, 0));
-	x->albumartist = xstrdup(mpd_song_get_tag(s, MPD_TAG_ALBUM_ARTIST, 0));
+	x->title = t ? item_str(it, t) : NULL;
+	x->artist = item_shared(it, mpd_song_get_tag(s, MPD_TAG_ARTIST, 0));
+	x->album = item_shared(it, mpd_song_get_tag(s, MPD_TAG_ALBUM, 0));
+	x->albumartist = item_shared(it, mpd_song_get_tag(s, MPD_TAG_ALBUM_ARTIST, 0));
 	t = mpd_song_get_tag(s, MPD_TAG_DATE, 0);
 	x->year = t ? year_of(t) : 0;
 	x->dur_ms = mpd_song_get_duration_ms(s);
@@ -882,7 +901,7 @@ static int list_all(const char *playlist, struct items *out)
 {
 	int n = mpdc_list_len(playlist);
 
-	memset(out, 0, sizeof(*out));
+	items_pooled(out);
 	for (int i = 0; i < n; i += PAGE)
 		if (!range_into(playlist, i, i + PAGE < n ? i + PAGE : n, out)) {
 			items_free(out);
@@ -1358,7 +1377,7 @@ static int songs_of(const char *const *exprs, int n_exprs, unsigned window, stru
 	struct mpd_connection *c = mpdc();
 	int k = 0;
 
-	memset(out, 0, sizeof(*out));
+	items_pooled(out);
 	for (int i = 0; i < n_exprs; i++)
 		if (!c || !fetch(c, exprs[i], window, out)) {
 			mpdc_check("find");
@@ -1369,7 +1388,7 @@ static int songs_of(const char *const *exprs, int n_exprs, unsigned window, stru
 		qsort(out->v, out->n, sizeof(struct item), cmp);
 	for (int i = 0; i < out->n; i++) {
 		if (k && !strcmp(out->v[i].uri, out->v[k - 1].uri)) {
-			item_free(&out->v[i]);
+			item_free(out, &out->v[i]);
 			continue;
 		}
 		out->v[k++] = out->v[i];
@@ -1388,13 +1407,13 @@ int mpdc_songs_any(const char *const *exprs, int n_exprs, struct items *out)
 	return songs_of(exprs, n_exprs, 0, out, cmp_album_order);
 }
 
-static void item_from_db(struct item *x, const struct mpddb_song *s)
+static void item_from_db(struct items *it, struct item *x, const struct mpddb_song *s)
 {
-	x->uri = xstrdup(s->uri);
-	x->title = s->title ? xstrdup(s->title) : NULL;
-	x->artist = xstrdup(s->artist);
-	x->album = xstrdup(s->album);
-	x->albumartist = xstrdup(s->albumartist);
+	x->uri = item_str(it, s->uri);
+	x->title = s->title ? item_str(it, s->title) : NULL;
+	x->artist = item_shared(it, s->artist);
+	x->album = item_shared(it, s->album);
+	x->albumartist = item_shared(it, s->albumartist);
 	x->year = s->date ? year_of(s->date) : 0;
 	x->dur_ms = s->dur_ms;
 	x->added = s->added;
@@ -1446,12 +1465,12 @@ static void scan_song(void *ctx, const struct mpddb_song *s)
 	if (sc->keep && !sc->keep(s))
 		return;
 	if (!sc->newest || it->n < sc->newest) {
-		item_from_db(items_grow(it), s);
+		item_from_db(it, items_grow(it), s);
 		if (sc->newest)
 			heap_up(it->v, it->n - 1);
 	} else if (s->added > it->v[0].added) {
-		item_free(&it->v[0]);
-		item_from_db(&it->v[0], s);
+		item_free(it, &it->v[0]);
+		item_from_db(it, &it->v[0], s);
 		heap_down(it->v, it->n, 0);
 	}
 }
@@ -1462,7 +1481,10 @@ static int scan_db(bool (*keep)(const struct mpddb_song *), int newest, struct i
 	FILE *f = fopen(disc_data_path("mpd/database"), "r");
 	int n = -1;
 
-	memset(out, 0, sizeof(*out));
+	if (newest)
+		memset(out, 0, sizeof(*out));
+	else
+		items_pooled(out);
 	if (f) {
 		n = mpddb_read(f, scan_song, &sc);
 		fclose(f);
