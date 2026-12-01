@@ -3,3 +3,16 @@
 /output/
 __pycache__/
 *.pyc
+*.o
+*.a
+*.so
+/src/common/test/*
+!/src/common/test/*.[ch]
+/src/discd/discd
+/src/discd/discctl
+/src/discd/discreset
+/src/discd/discflash
+/src/discd/discuac
+/src/discsys/discsys
+/src/discsys/discfw
+/src/discui/discui
