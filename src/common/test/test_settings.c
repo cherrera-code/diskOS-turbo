@@ -29,6 +29,9 @@ int main(void)
 	CHECK(set_profile_int(false, "dac_off_s") == 0);
 	CHECK(set_put("power.battery", "saver") == 0);
 	CHECK(set_profile_int(false, "dac_off_s") == 60);
+	CHECK(set_profile_int(false, "wifi_idle_min") == 5);
+	CHECK(set_profile_int(false, "bt_idle_min") == 10);
+	CHECK(set_profile_int(true, "wifi_idle_min") == 0);
 	CHECK(!strcmp(set_profile(true), "performance"));
 	CHECK(set_put("power.battery", "balanced") == 0);
 

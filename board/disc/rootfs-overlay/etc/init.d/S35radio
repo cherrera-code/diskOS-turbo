@@ -7,7 +7,8 @@ WCONF=$S/wifi/wpa_supplicant.conf
 BTFW=/lib/firmware/bt_bcm/BCM4343A1_001.002.009.1026.1055.hcd
 R=/usr/libexec/discfw/respawn
 
-on() { [ -e "$S/$1/enabled" ]; }
+btrx() { [ "$(cat /run/discfw.mode 2>/dev/null)" = btrx ]; }
+on() { [ -e "$S/$1/enabled" ] || { [ "$1" = bluetooth ] && btrx; }; }
 
 wait_for() {
 	for i in $(seq 1 ${2:-50}); do [ -e "$1" ] && return 0; sleep 0.2; done
@@ -63,9 +64,15 @@ bt_start() {
 	ldac=$(discfw cfg bt.ldac_quality 2>/dev/null)
 	case ${ldac:-abr} in abr) ldac="--ldac-abr --ldac-quality=high" ;; *) ldac="--ldac-quality=$ldac" ;; esac
 	codecs="-c aptx -c aptx-hd -c ldac -c opus --sbc-quality=${sbc:-high} $ldac"
-	(while on bluetooth; do bluealsa -S -p a2dp-source $hfp $codecs --a2dp-volume --initial-volume=40 --keep-alive=5 --io-rt-priority=40; sleep 2; done) > /dev/null 2>&1 &
+	if btrx; then
+		args="-p a2dp-sink -c aptx -c aptx-hd --a2dp-volume --io-rt-priority=40"
+	else
+		args="-p a2dp-source $hfp $codecs --a2dp-volume --initial-volume=40 --keep-alive=5 --io-rt-priority=40"
+	fi
+	(while on bluetooth; do bluealsa -S $args; sleep 2; done) > /dev/null 2>&1 &
 	echo $! > /run/bluealsa-loop.pid
 	for i in $(seq 1 50); do timeout 2 bluetoothctl show 2>/dev/null | grep -q 'Powered: yes' && break; sleep 0.2; done
+	[ "$(discfw cfg bt.autoreconnect)" = 0 ] || btrx && return 0
 	for m in $(timeout 3 bluetoothctl devices Bonded 2>/dev/null | cut -d' ' -f2); do
 		timeout 3 bluetoothctl info "$m" | grep -q 'Audio Sink' && timeout 15 bluetoothctl connect "$m" > /dev/null 2>&1 && break
 	done

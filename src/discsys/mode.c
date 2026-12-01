@@ -15,7 +15,7 @@ static guint unplug_src;
 
 const char *mode_name(void)
 {
-	return sys.mode == MODE_STORAGE ? "storage" : sys.mode == MODE_USBDAC ? "usbdac" : "player";
+	return sys.mode == MODE_STORAGE ? "storage" : sys.mode == MODE_USBDAC ? "usbdac" : sys.mode == MODE_BTRX ? "btrx" : "player";
 }
 
 bool mode_usb(void)
@@ -120,8 +120,9 @@ int mode_request(const char *name, const char *when, char *err, size_t errlen)
 {
 	bool player = !strcmp(name, "player"), always = !strcmp(when, "always");
 
-	if ((!player && strcmp(name, "storage") && strcmp(name, "usbdac")) || (when[0] && !always && strcmp(when, "once"))) {
-		snprintf(err, errlen, "usage: mode player|storage|usbdac [once|always]");
+	if ((!player && strcmp(name, "storage") && strcmp(name, "usbdac") && strcmp(name, "btrx")) ||
+	    (when[0] && !always && strcmp(when, "once"))) {
+		snprintf(err, errlen, "usage: mode player|storage|usbdac|btrx [once|always]");
 		return -1;
 	}
 	if (!player && !strcmp(name, mode_name())) {
@@ -161,7 +162,7 @@ void mode_init(void)
 	const char *m = disc_boot_mode();
 	FILE *f;
 
-	sys.mode = !strcmp(m, "storage") ? MODE_STORAGE : !strcmp(m, "usbdac") ? MODE_USBDAC : MODE_PLAYER;
+	sys.mode = !strcmp(m, "storage") ? MODE_STORAGE : !strcmp(m, "usbdac") ? MODE_USBDAC : !strcmp(m, "btrx") ? MODE_BTRX : MODE_PLAYER;
 	if (sys.mode == MODE_PLAYER)
 		return;
 	if ((f = fopen(disc_data_path("mode.default"), "r"))) {

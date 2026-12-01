@@ -12,7 +12,7 @@ What you get today:
 - Lyrics from the card: synced LRC and plain text from tags, `.lrc`/`.txt`/`.rtf`/`.htm` files and album lyrics documents, in old Windows, DOS, KOI8, Mac and East Asian encodings. Tap the cover, swipe to the lyrics.
 - A new touch UI ([LVGL](https://lvgl.io/)): folders, queue, playlists, library, now playing, lock screen, settings.
 - Bluetooth headphones: SBC up to XQ+, AAC, aptX, aptX HD, LDAC, Opus; a codec per headset; headphone battery level and buttons.
-- USB storage mode, USB DAC mode, S/PDIF output on the 3.5 mm jack.
+- USB storage mode, USB DAC mode, Bluetooth receiver mode (a phone plays through the player), S/PDIF output on the 3.5 mm jack.
 - Wi-Fi with SSH, SFTP and MPD over the network. Any [MPD client](https://musicpd.org/clients) can control the player, also over a phone's Wi-Fi hotspot.
 - mDNS: find the player on the network by name.
 - Equalizer: AutoEQ presets from the card, a 10-band graphic EQ, a parametric editor. One preset per output and per Bluetooth headset.
@@ -43,7 +43,7 @@ What you get today:
 
 Works: everything in the list above. Details: [docs/USAGE.md](docs/USAGE.md).
 
-Not yet: Bluetooth receiver mode, IPv6. The player mounts the card read-only. Some settings in the UI do nothing yet ([list](docs/USAGE.md#settings)).
+Not yet: IPv6. The player mounts the card read-only.
 
 ### Formats
 

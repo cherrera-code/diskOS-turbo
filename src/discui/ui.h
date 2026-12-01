@@ -1,6 +1,8 @@
 #pragma once
 #include "app.h"
 
+#include <time.h>
+
 #define HEADER_Y 30
 #define CONTENT_Y 62
 #define ROW_H 48
@@ -38,6 +40,7 @@ void ui_confirm(const char *text, const char *yes, void (*cb)(void *ctx), void *
 void ui_choice(const char *text, const char *a, const char *b, ui_pick_cb cb, void *ctx);
 void ui_text_input(const char *title, const char *initial, bool secret, void (*cb)(const char *text, void *ctx), void *ctx);
 void ui_number_input(const char *title, int val, int min, int max, int step, const char *unit, void (*cb)(int v, void *ctx), void *ctx);
+void ui_datetime_input(const char *title, time_t t, void (*cb)(time_t t, void *ctx), void *ctx);
 void ui_info(const char *title, const char *text);
 
 typedef void (*ui_spin_cb)(lv_obj_t *spin, int steps, void *ctx);

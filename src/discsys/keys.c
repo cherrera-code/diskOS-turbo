@@ -96,7 +96,13 @@ bool action_run(const char *a)
 
 	if (!strcmp(a, "none"))
 		return true;
-	if (!strcmp(a, "play_pause")) {
+	if (sys.mode == MODE_BTRX && (!strcmp(a, "play_pause") || !strcmp(a, "next") || !strcmp(a, "prev"))) {
+		bt_rx_action(a);
+	} else if (sys.mode == MODE_BTRX && (!strncmp(a, "seek_", 5) || !strcmp(a, "order"))) {
+		return true;
+	} else if (sys.mode == MODE_BTRX && !strcmp(a, "bt")) {
+		ev_toast("Bluetooth stays on in receiver mode");
+	} else if (!strcmp(a, "play_pause")) {
 		toggle_play();
 	} else if (!strcmp(a, "next") || !strcmp(a, "prev")) {
 		if ((c = mpdc()) && !(a[0] == 'n' ? mpd_run_next(c) : mpd_run_previous(c)))

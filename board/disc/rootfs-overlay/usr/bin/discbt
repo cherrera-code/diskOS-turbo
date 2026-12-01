@@ -1,19 +1,28 @@
 #!/bin/sh
-# Keep MPD on the "BT" output while a Bluetooth A2DP sink is connected and on "DAC" otherwise; pause when BT goes.
+# Keep MPD on the "BT" output while a Bluetooth A2DP sink is connected and on "DAC" otherwise. When BT goes, pause
+# (audio.pause_bt_loss), or else keep playing on the DAC.
 # Enable the new output before disabling the old one: with no enabled output MPD pauses playback.
+case "$(cat /run/discfw.mode 2>/dev/null)" in storage | usbdac | btrx) exec sleep 2147483647 ;; esac
 M="mpc -h /run/mpd.sock"
 want() { bluealsa-cli list-pcms 2>/dev/null | grep -q '/a2dpsrc/sink$' && echo BT || echo DAC; }
+playing() { $M status 2>/dev/null | grep -q '^\[playing\]'; }
+was=
 while :; do
 	w=$(want)
 	have=$($M outputs 2>/dev/null | sed -n 's/^Output [0-9]* (\(.*\)) is enabled$/\1/p' | tr '\n' ' ')
-	[ "$have" = "BT " ] && [ "$w" = DAC ] && $M -q pause 2>/dev/null
+	resume=
+	if [ "$have" = "BT " ] && [ "$w" = DAC ]; then
+		if [ "$(discfw cfg audio.pause_bt_loss)" = 0 ]; then resume=$was; else $M -q pause 2>/dev/null; fi
+	fi
 	if [ "$have" != "$w " ]; then
 		other=DAC
 		[ "$w" = DAC ] && other=BT
 		$M -q enable "$w" 2>/dev/null && $M -q disable "$other" 2>/dev/null && logger -t discbt "output -> $w"
+		[ -n "$resume" ] && $M -q play 2>/dev/null
 		sleep 1
 		continue
 	fi
+	playing && was=1 || was=
 	if pidof bluealsa > /dev/null; then
 		timeout 10 bluealsa-cli monitor 2>/dev/null | head -n 1 > /dev/null
 		sleep 0.5

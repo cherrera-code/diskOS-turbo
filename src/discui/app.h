@@ -61,6 +61,11 @@ struct sysstate {
 	int bt_bat;
 	bool usb, mode_always;
 	int uac_rate;
+	struct {
+		char status[16], title[128], artist[128], album[128], name[64];
+		int rate;
+		bool visible;
+	} rx;
 	int sleep_left;
 	bool powered;
 	char profile[16];

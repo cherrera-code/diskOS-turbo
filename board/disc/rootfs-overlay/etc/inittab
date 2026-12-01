@@ -11,7 +11,7 @@ ttyS3::respawn:/sbin/getty -n -l /bin/sh -L ttyS3 115200 vt100
 ::respawn:/usr/sbin/discd
 ::respawn:/usr/sbin/discsys
 ::respawn:/usr/libexec/discfw/mpd-run
-::respawn:/usr/libexec/discfw/uac-run
+::respawn:/usr/libexec/discfw/mode-run
 ::respawn:/usr/bin/discui
 ::respawn:/usr/bin/discbt
 ::respawn:/usr/libexec/discfw/guard

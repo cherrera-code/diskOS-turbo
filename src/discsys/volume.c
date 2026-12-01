@@ -23,7 +23,9 @@ static struct {
 
 static void state_key(char *key, size_t len)
 {
-	if (sys.output == OUT_BT)
+	if (sys.mode == MODE_BTRX)
+		snprintf(key, len, "vol.btrx");
+	else if (sys.output == OUT_BT)
 		snprintf(key, len, "vol.bt.%s", sys.bt_dev[0] ? sys.bt_dev : "any");
 	else
 		snprintf(key, len, "vol.dac");
@@ -165,6 +167,11 @@ static bool abs_wanted(void)
 
 void volume_abs_sync(void)
 {
+	if (sys.mode == MODE_BTRX) {
+		if (bt_abs_ready())
+			abs_send(to_avrcp(sys.volume));
+		return;
+	}
 	if (strcmp(av.mac, sys.bt_dev)) {
 		abs_leave(false);
 		snprintf(av.mac, sizeof(av.mac), "%s", sys.bt_dev);
@@ -192,6 +199,13 @@ void volume_abs_done(int err)
 	char msg[96];
 
 	av.inflight = false;
+	if (sys.mode == MODE_BTRX) {
+		if (err)
+			logmsg(LOG_WARNING, "bluetooth: phone volume: %s", err == -ENOTSUP ? "not supported" : "failed");
+		else if (av.want >= 0)
+			abs_send(av.want);
+		return;
+	}
 	if (err) {
 		logmsg(LOG_WARNING, "bluetooth: absolute volume on %s %s", sys.bt_dev, err == -ENOTSUP ? "not supported" : "failed");
 		if (err == -ENOTSUP && av.active && !av.failed) {
@@ -223,6 +237,13 @@ void volume_abs_done(int err)
 
 void volume_on_headset(int level)
 {
+	if (sys.mode == MODE_BTRX) {
+		if ((level == av.sent && now_ms() - av.sent_at < ECHO_MS) || level == to_avrcp(sys.volume))
+			return;
+		sys.volume = from_avrcp(level);
+		remember("phone");
+		return;
+	}
 	if (av.echo_src && level == av.sent) {
 		abs_send(to_avrcp(sys.volume));
 		return;

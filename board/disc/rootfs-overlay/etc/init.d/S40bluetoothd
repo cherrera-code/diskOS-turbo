@@ -1,9 +1,17 @@
 #!/bin/sh
 # bluetoothd (replaces Buildroot's script), restarted if it dies: 5.79 has crashed on a codec switch, and Bluetooth
-# then stayed off until a reboot.
+# then stayed off until a reboot. bt.autoreconnect=0 turns off BlueZ's reconnect after a lost link.
 P=/run/bluetoothd.respawn
+C=/run/bluetooth-main.conf
 case "$1" in
-start) /usr/libexec/discfw/respawn $P /usr/libexec/bluetooth/bluetoothd -n > /dev/null 2>&1 & ;;
+start)
+	if [ "$(discfw cfg bt.autoreconnect)" = 0 ]; then
+		sed 's/^ReconnectAttempts *=.*/ReconnectAttempts = 0/' /etc/bluetooth/main.conf > $C
+	else
+		cp /etc/bluetooth/main.conf $C
+	fi
+	/usr/libexec/discfw/respawn $P /usr/libexec/bluetooth/bluetoothd -n -f $C > /dev/null 2>&1 &
+	;;
 stop) /usr/libexec/discfw/respawn -s $P bluetoothd ;;
 restart) "$0" stop; "$0" start ;;
 *) echo "Usage: $0 {start|stop|restart}" >&2; exit 1 ;;

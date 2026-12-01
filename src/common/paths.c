@@ -44,5 +44,5 @@ const char *disc_boot_mode(void)
 			mode[strcspn(mode, "\n")] = 0;
 		fclose(f);
 	}
-	return strcmp(mode, "storage") && strcmp(mode, "usbdac") ? "player" : mode;
+	return strcmp(mode, "storage") && strcmp(mode, "usbdac") && strcmp(mode, "btrx") ? "player" : mode;
 }

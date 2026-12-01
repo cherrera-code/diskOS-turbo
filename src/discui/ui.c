@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 
 #define MAX_MODALS 6
@@ -13,6 +14,8 @@
 #define NUM_BTN_X 118
 #define NUM_MARGIN 6
 #define NUM_UNIT_GAP 6
+#define YEAR_MIN 125
+#define YEAR_MAX 137
 
 struct modal {
 	lv_obj_t *root;
@@ -23,6 +26,8 @@ struct modal {
 	lv_obj_t *ta, *value, *slider;
 	int val, min, max, step;
 	char unit[16];
+	struct tm tm;
+	lv_obj_t *spin[5];
 };
 
 static struct modal *modals[MAX_MODALS];
@@ -729,4 +734,82 @@ void ui_spin_set(lv_obj_t *spin, const char *value, const char *caption)
 	lv_label_set_text(s->value, value);
 	if (caption)
 		lv_label_set_text(s->caption, caption);
+}
+
+static int days_in(int year, int mon)
+{
+	static const int d[] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
+	int y = year + 1900;
+
+	return d[mon] + (mon == 1 && ((y % 4 == 0 && y % 100) || y % 400 == 0));
+}
+
+static int wrap(int v, int lo, int hi)
+{
+	int n = hi - lo + 1;
+
+	return lo + ((v - lo) % n + n) % n;
+}
+
+static void dt_show(struct modal *m)
+{
+	static const char *const caption[] = { "Year", "Month", "Day", "Hour", "Min" };
+	struct tm *t = &m->tm;
+	int v[] = { t->tm_year + 1900, t->tm_mon + 1, t->tm_mday, t->tm_hour, t->tm_min };
+	char buf[8];
+
+	t->tm_mday = LV_MIN(t->tm_mday, days_in(t->tm_year, t->tm_mon));
+	v[2] = t->tm_mday;
+	for (int i = 0; i < 5; i++) {
+		snprintf(buf, sizeof(buf), i ? "%02d" : "%d", v[i]);
+		ui_spin_set(m->spin[i], buf, caption[i]);
+	}
+}
+
+static void dt_spin(lv_obj_t *spin, int steps, void *ctx)
+{
+	struct modal *m = ctx;
+	struct tm *t = &m->tm;
+
+	if (spin == m->spin[0])
+		t->tm_year = LV_CLAMP(YEAR_MIN, t->tm_year + steps, YEAR_MAX);
+	else if (spin == m->spin[1])
+		t->tm_mon = wrap(t->tm_mon + steps, 0, 11);
+	else if (spin == m->spin[2])
+		t->tm_mday = wrap(t->tm_mday + steps, 1, days_in(t->tm_year, t->tm_mon));
+	else if (spin == m->spin[3])
+		t->tm_hour = wrap(t->tm_hour + steps, 0, 23);
+	else if (spin == m->spin[4])
+		t->tm_min = wrap(t->tm_min + steps, 0, 59);
+	dt_show(m);
+}
+
+static void dt_closed(struct modal *m, int result)
+{
+	m->tm.tm_sec = 0;
+	m->tm.tm_isdst = -1;
+	if (result == 1 && m->cb)
+		((void (*)(time_t, void *))m->cb)(mktime(&m->tm), m->ctx);
+}
+
+void ui_datetime_input(const char *title, time_t t, void (*cb)(time_t t, void *ctx), void *ctx)
+{
+	struct modal *m = modal_new(title);
+	lv_obj_t *row = lv_obj_create(m->root);
+
+	m->cb = cb;
+	m->ctx = ctx;
+	m->on_close = dt_closed;
+	localtime_r(&t, &m->tm);
+	m->tm.tm_year = LV_CLAMP(YEAR_MIN, m->tm.tm_year, YEAR_MAX);
+	lv_obj_remove_style_all(row);
+	lv_obj_set_size(row, LV_SIZE_CONTENT, LV_SIZE_CONTENT);
+	lv_obj_set_scrollable(row, false);
+	lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+	lv_obj_set_style_pad_column(row, 4, 0);
+	lv_obj_align(row, LV_ALIGN_CENTER, 0, -20);
+	for (int i = 0; i < 5; i++)
+		m->spin[i] = ui_spin(row, i ? 54 : 74, false, dt_spin, m);
+	dt_show(m);
+	two_buttons(m, "Cancel", "Set", 105, true);
 }

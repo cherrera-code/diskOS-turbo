@@ -47,7 +47,7 @@ start() {
 	{ tail -n 19 $S/clock.log 2>/dev/null; echo "$(date '+%F %T') rtc=$now known=${saved:-none} $clock"; } > $S/clock.log.new && mv $S/clock.log.new $S/clock.log
 	mode=$(cat $S/mode.next 2>/dev/null || cat $S/mode.default 2>/dev/null)
 	rm -f $S/mode.next
-	case "$mode" in storage | usbdac) ;; *) mode=player ;; esac
+	case "$mode" in storage | usbdac | btrx) ;; *) mode=player ;; esac
 	echo $mode > /run/discfw.mode
 }
 

@@ -1,5 +1,6 @@
 #include "discsys.h"
 
+#include <disc/paths.h>
 #include <disc/settings.h>
 #include <fcntl.h>
 #include <glib-unix.h>
@@ -17,6 +18,7 @@
 #define TOUCH_DEV "/dev/cst816t"
 #define TOUCH_SLEEP _IO(0xef, 0x03)
 #define TOUCH_WAKE _IO(0xef, 0x04)
+#define DPU_DEBUG "/sys/class/graphics/fb0/device/debug/"
 #define PANEL_WAKE_MS 120
 #define DRAWN_TIMEOUT_MS 400
 
@@ -47,6 +49,26 @@ static void dev_ioctl(const char *dev, unsigned long req)
 		ioctl(fd, req);
 		close(fd);
 	}
+}
+
+/* Reading these files is what starts or stops the display engine's scan-out. */
+static void scanout(bool on)
+{
+	const char *mark = disc_run_path("dpu.stopped");
+	char buf[64];
+	int fd;
+
+	if (sys.fake_hw || (on && access(mark, F_OK)))
+		return;
+	if ((fd = open(on ? DPU_DEBUG "test_fb_enable" : DPU_DEBUG "test_fb_disable", O_RDONLY | O_CLOEXEC)) < 0)
+		return;
+	if (read(fd, buf, sizeof(buf)) < 0)
+		logmsg(LOG_WARNING, "display engine %s failed", on ? "start" : "stop");
+	close(fd);
+	if (on)
+		unlink(mark);
+	else if ((fd = open(mark, O_WRONLY | O_CREAT | O_CLOEXEC, 0644)) >= 0)
+		close(fd);
 }
 
 static void stop(guint *src)
@@ -166,6 +188,7 @@ void screen_set(enum screen_state s, bool lock)
 			backlight(0);
 			dev_ioctl(TOUCH_DEV, TOUCH_SLEEP);
 			dev_ioctl(LCD_DEV, LCD_SLEEP_IN);
+			scanout(false);
 		}
 		screen_reschedule();
 		announce();
@@ -175,6 +198,7 @@ void screen_set(enum screen_state s, bool lock)
 	sys.last_activity = now_ms();
 	screen_reschedule();
 	if (prev == SCR_OFF) {
+		scanout(true);
 		dev_ioctl(LCD_DEV, LCD_SLEEP_OUT);
 		dev_ioctl(TOUCH_DEV, TOUCH_WAKE);
 		wake_src = g_timeout_add(PANEL_WAKE_MS, on_panel_awake, NULL);
@@ -183,6 +207,12 @@ void screen_set(enum screen_state s, bool lock)
 	if (!waiting_drawn)
 		backlight(set_get_int("ui.brightness"));
 	announce();
+}
+
+void screen_ui_started(void)
+{
+	if (sys.screen == SCR_OFF)
+		scanout(false);
 }
 
 void screen_unlock(void)
@@ -237,6 +267,7 @@ void screen_init(void)
 
 	sys.screen = SCR_ON;
 	sys.last_activity = now_ms();
+	scanout(true);
 	dev_ioctl(LCD_DEV, LCD_SLEEP_OUT);
 	dev_ioctl(TOUCH_DEV, TOUCH_WAKE);
 	if (!sys.fake_hw && input_find("cst816t", path, sizeof(path)) == 0 &&

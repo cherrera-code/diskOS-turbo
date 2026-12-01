@@ -76,7 +76,7 @@ Patches:
 | libc | uClibc-ng 1.0.57, **32-bit `time_t`**, kernel headers 4.4.302 | Kernel 4.4 lacks the 64-bit-time ioctls for ALSA and input. musl always uses 64-bit time; glibc with NaN2008 needs headers 4.5 or newer. |
 | Init | BusyBox init + mdev. `/linuxrc` runs `/sbin/init`. When a one-time test boot is armed, it loop-mounts `/usr/data/discfw/boot/rootfs.sqfs` and switches into it. | The stock boot loader passes `init=/linuxrc`. Any failure before the switch boots the NAND image. A RAM copy of the root file system was tried and dropped: without swap, its 17 MB (14.5 % of RAM) stay pinned. |
 | Supervision | see [below](#supervision) | A crashed daemon restarts alone and rebuilds its state from MPD, discd and sysfs. No "kill everything" supervisor like stock's. |
-| System policy | `discsys` (GLib): buttons, screen power (backlight, `bl_power`, panel and touch sleep), power profiles, low battery, settings, volume, library scan policy, Wi-Fi, Bluetooth. Line protocol on `/run/discsys.sock`, command `discfw`. | Buttons, volume, power-off and screen timeouts work while the UI is dead or restarting. |
+| System policy | `discsys` (GLib): buttons, screen power (backlight, `bl_power`, panel and touch sleep, display engine scan-out), power profiles, low battery, settings, volume, library scan policy, Wi-Fi, Bluetooth. Line protocol on `/run/discsys.sock`, command `discfw`. | Buttons, volume, power-off and screen timeouts work while the UI is dead or restarting. |
 | Audio | MPD → ALSA `disc` (a `hooks` PCM over `hw:0,3`) → `libdisc_hook.so` → `discd` | On `hw_params` the hook sets the DAC rate and unmutes. On `hw_free` or close it sends `release` (mute after 500 ms unless a new stream unmutes first). So every ALSA client gets the right DAC state, and reopening at the same rate never touches the DAC. MPD: `format "*:32:2"`, DAC rates in `allowed_formats` (others resample to 44.1 kHz), `period_time 40000`. |
 | Equalizer | see [below](#equalizer) | Works for MPD, `discuac` and Bluetooth without patching MPD. |
 | DAC | `discd` opens `/dev/cs43131` and `/dev/cs43131c` once and keeps them open | Opening runs the full init. Rate change = rate on A, then on C. `audio.balance`, `audio.filter`, `audio.dre` use the stock driver's ioctls, sent only once they differ from the default. |
@@ -88,13 +88,15 @@ Patches:
 | UI | `discui`, LVGL 9.6 (static). Own fbdev flush with 180° rotation, own touch reader and gestures, a `poll()` loop that sleeps while the screen is off, recycled list rows, cover art in a worker thread (libjpeg-turbo DCT scaling, libpng). DejaVu Sans through tiny_ttf for accented names. | The panel is mounted upside down. |
 | Long lists | see [below](#long-lists) | |
 | Formats | MPD: FLAC, MP3 (mpg123), Ogg/Opus, WAV/AIFF (libsndfile), and ffmpeg with only the AAC, ALAC, APE, WavPack, WMA and TTA decoders | the stock formats without a full ffmpeg |
-| USB | configfs gadget per boot mode (`S14usbgadget`, mode from `/run/discfw.mode`): Player = ACM; USB storage = ACM + `mass_storage` on `/dev/mmcblk0`; USB DAC = `uac2` alone, bridged to the DAC by `discuac` | FiiO's kernel drops every other function from a config with `uac2`, and unbinding it mid-stream is unsafe. So each gadget is built once per boot, and modes switch by restart: `S13data` reads `mode.next` once, else `mode.default`. |
+| USB | configfs gadget per boot mode (`S14usbgadget`, mode from `/run/discfw.mode`): Player and Bluetooth receiver = ACM; USB storage = ACM + `mass_storage` on `/dev/mmcblk0`; USB DAC = `uac2` alone, bridged to the DAC by `discuac` | FiiO's kernel drops every other function from a config with `uac2`, and unbinding it mid-stream is unsafe. So each gadget is built once per boot, and modes switch by restart: `S13data` reads `mode.next` once, else `mode.default`. |
 | S/PDIF | `audio.spdif`: MPD plays to `hw:0,4` (DMA4 → `LO2_MUX`), 24-bit, ≤ 192 kHz; discd keeps the DAC powered down | as stock: the 3.5 mm jack carries S/PDIF while the DAC amps are off |
+| Bluetooth receiver | boot mode `btrx`: bluez-alsa as A2DP sink (SBC, AAC, aptX, aptX HD), `bluealsa-aplay` into `default` (→ `disc`) with no software volume; MPD sleeps. discsys follows the connected phone (A2DP Source UUID), its `MediaPlayer1` for track and controls, and its transport `Volume` for the DAC volume | same path as the USB DAC: discd gets the rate from the hook, the DAC attenuates once. LDAC cannot be received (no decoder in the build). |
+| Display engine | discsys stops the DPU's scan-out after panel sleep and restarts it before wake, by reading `/sys/class/graphics/fb0/device/debug/test_fb_disable` / `test_fb_enable`; `/run/dpu.stopped` marks it stopped | 3.0 mA less while paused, 4.4 mA while playing. Never FBIOBLANK: POWERDOWN leaves the panel dark until reboot. |
 | Reboot | `/sbin/reboot` wrapper → `discreset` (watchdog reset) | the kernel's restart path hangs |
 
 ### Supervision
 
-- inittab `respawn`: `discd`, `discsys`, `mpd-run`, `uac-run`, `discui`, `discbt`, `guard`.
+- inittab `respawn`: `discd`, `discsys`, `mpd-run`, `mode-run` (USB DAC and Bluetooth receiver bridges), `discui`, `discbt`, `guard`.
 - The `respawn` helper restarts a daemon 2 s after it exits. Used for the daemons that init scripts start and stop: `dbus-daemon`, `bluetoothd`, `wpa_supplicant`, `wpa_cli`, `udhcpc`, `dropbear`. bluealsa has its own loop.
 - When bluetoothd comes back, discsys reconnects the headset it lost.
 - discsys pings the UI every 5 s and kills it after 3 missed answers. Two UI crashes in 10 s → safe mode.
@@ -114,7 +116,7 @@ Patches:
 
 - `S35radio` loads `bcmdhd` with stock parameters at every boot. It also owns the Bluetooth power line and needs a 1 MB contiguous buffer, so it loads early and stays loaded. The chip stays off until used.
 - Wi-Fi: wpa_supplicant + udhcpc. `wpa_cli` runs `wifi-event`, which gets a new lease when the network changes (udhcpc alone keeps the old one until renewal).
-- Bluetooth: `brcm_patchram_plus` on `ttyS0`, bluetoothd, bluez-alsa as A2DP source.
+- Bluetooth: `brcm_patchram_plus` on `ttyS0`, bluetoothd, bluez-alsa as A2DP source (as A2DP sink in the Bluetooth receiver mode). `bt.autoreconnect=0` runs bluetoothd on a copy of `main.conf` with `ReconnectAttempts = 0` and skips the auto-connect at `bt on`.
 - bluez-alsa codecs: SBC and AAC (fdk-aac) by default, plus `-c aptx -c aptx-hd -c ldac -c opus`. LDAC comes from `package/libldac` (float build: the fixed-point build costs more CPU). Flags from settings: `--sbc-quality` from `bt.sbc_quality`, `--ldac-quality`/`--ldac-abr` from `bt.ldac_quality`. With `bt.battery`, also HFP-AG for the headphone battery.
 - Codec choice: discsys watches bluez-alsa's PCMs over D-Bus. When a headset's codec is not the chosen one (`GetCodecs` lists what it supports), it calls `PCM1.SelectCodec` and pauses MPD around the switch. bluez-alsa rebuilds the transport, so the PCM goes away and comes back.
 - discsys waits 2 s after a PCM appears before `SelectCodec`, and retries once. Earlier, it cancels BlueZ's AVDTP Open and crashed bluetoothd 5.79.
@@ -138,7 +140,7 @@ All of these need the player running discfw and connected over USB.
 - **Write the NAND from discfw:** `make && scripts/disc-update`. A trial boot as above, then `discflash` on the player writes only the `mtd2` blocks that differ. It reads all of them back through `/dev/mtdblock_bbt_ro2` (the kernel's boot path) and, on success, deletes the trial copy. It refuses while `mtd2` is mounted (a NAND boot). Blocks past the image keep old data; squashfs never reads them. `discflash -n FILE` counts the differing blocks and writes nothing. For the first install, for stock, and when the player does not boot, use `disc-flash`.
 - **Check the flash:** `scripts/disc-verify` reads `mtd2` back and compares every 128 KiB block with the image. `NODROP=1` checks what is already in the page cache.
 - **Screenshot:** `scripts/disc-shot FILE.png`.
-- **USB modes:** they restart the player, so test them from a trial boot and arm it again before each switch: `touch /usr/data/discfw/boot/try`, then `discfw mode storage|usbdac|player`. USB DAC mode has no serial shell; use SSH.
+- **USB modes:** they restart the player, so test them from a trial boot and arm it again before each switch: `touch /usr/data/discfw/boot/try`, then `discfw mode storage|usbdac|btrx|player`. USB DAC mode has no serial shell; use SSH.
 
 ## PC build
 
@@ -149,9 +151,9 @@ All of these need the player running discfw and connected over USB.
 - `discui`: a headless `discui --host` (or `DISCUI_HOST=1`) with ASan and UBSan, drawing into memory. Drive it through its debug socket; `shot` saves screenshots.
 - `all`: all of the above plus `discd` and `discctl`.
 
-Environment: `DISC_RUN_DIR` (sockets, default `/run`), `DISC_DATA_DIR` (settings and state, default `/usr/data/discfw`), `DISC_MUSIC_ROOT`, `DISCUI_FONT`, `DISCUI_ROTATE=0` (no 180° rotation). Point them at a PC MPD to test with real music.
+Environment: `DISC_RUN_DIR` (sockets, default `/run`), `DISC_DATA_DIR` (settings and state, default `/usr/data/discfw`), `DISC_MUSIC_ROOT`, `DISCUI_FONT`, `DISCUI_ROTATE=0` (no 180° rotation), `DISC_MINUTE_MS` (with fake hardware: the length of a minute for the Wi-Fi and Bluetooth idle-off). Point them at a PC MPD to test with real music. `echo btrx > $DISC_RUN_DIR/discfw.mode` starts discsys and discui in the Bluetooth receiver mode, with a fake phone.
 
-`scripts/host-foldertest` tests folder playback end to end. It makes a small music tree, runs a PC MPD (null output) and the headless UI, taps and uses menus, and checks the queue: start track, rejected files, play through folders, end of card, recursive order, shuffle, CUE sheets, and the Library Songs, Hi-res and Recently added menus. Also needs mpd, mpc, socat and ffmpeg. Run it after any change to folder or library playback.
+`scripts/host-foldertest` tests folder playback end to end. It makes a small music tree, runs a PC MPD (null output) and the headless UI, taps and uses menus, and checks the queue: start track, rejected files, play through folders, end of card, recursive order, shuffle, CUE sheets, the Library Songs, Hi-res and Recently added menus, and the order of a playlist created from a folder. Also needs mpd, mpc, socat and ffmpeg. Run it after any change to folder or library playback.
 
 `scripts/host-lyricstest [SHOT_DIR]` tests lyrics end to end the same way: generated files carry lyrics in every tag format (ID3 USLT/SYLT/TXXX, Vorbis, Opus, MP4, ASF, Matroska, APE, Lyrics3, WAV/AIFF chunks) and sidecars in legacy encodings (KOI8-R, CP866, CP1251, UTF-16, GBK, Shift-JIS, RTF and HTML documents, a CUE image), then it taps, swipes and holds in the cover/lyrics overlay. Also needs python3-mutagen. `--fixtures DIR` only writes the files (small ones, for the player). `make -C src/common test/lyricsdump` builds a host tool that runs the lookup on files or on `path\ttitle\tartist\talbumartist\ttrack\talbum` lines from stdin and prints the source, encoding and time per file.
 
@@ -197,7 +199,7 @@ The skip, boot, memory and stability rows are from 2026-11-25, before the curren
 
 - **USB DAC:** native DSD (the gadget's alt setting 2) and DoP.
 - **4.4 mm plug detect:** test with a real plug (ADC channel 2, stock thresholds).
-- **Settings that do nothing yet:** [USAGE.md](USAGE.md#settings).
-- **Power:** Wi-Fi and Bluetooth off when unused, stop the display engine while the screen is off, DAC off on Bluetooth output and when idle (`power.<profile>.dac_off_s`, 60 s on Saver). Calibrate the battery current reading ([STOCK_KERNEL.md](STOCK_KERNEL.md#fuel-gauge-cw2217)).
+- **Bluetooth receiver:** test with phones (pairing, volume both ways: BlueZ 5.79 offers the phone volume notifications only to controllers without absolute volume, `avrcp.c` `target_init`), delay reporting, LDAC decoding.
+- **Power:** measure the display-engine stop and the radio idle-off on the player. Calibrate the battery current reading ([STOCK_KERNEL.md](STOCK_KERNEL.md#fuel-gauge-cw2217)).
 - **Ideas the open user space allows:** audio streaming over the network (RTP), more MPD plugins.
 - **Mainline kernel:** [MAINLINE.md](MAINLINE.md).

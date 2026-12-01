@@ -1,0 +1,13 @@
+#!/bin/sh
+# Audio bridge of the USB DAC and Bluetooth receiver boot modes: USB or the phone's A2DP stream into the DAC (through
+# the `disc` PCM, so discd gets the rate and the Headphones EQ applies) or S/PDIF.
+spdif=$(discfw cfg audio.spdif)
+case "$(cat /run/discfw.mode 2>/dev/null)" in
+usbdac) exec /usr/bin/discuac ;;
+btrx)
+	dev=default vol=none
+	[ "$spdif" = 1 ] && dev=disc_spdif24 vol=software
+	exec bluealsa-aplay -S --single-audio --pcm-buffer-time=500000 --pcm-period-time=100000 -D $dev --volume=$vol
+	;;
+esac
+exec sleep 2147483647

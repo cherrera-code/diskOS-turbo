@@ -214,6 +214,8 @@ static void run_pending(struct folders *f)
 	} else if (op == PEND_CREATE) {
 		if (mpdc_playlist_create(f->pend_name, uris, k) >= 0) {
 			char msg[600];
+			if (!strcmp(set_get("lib.playlist_sort"), "tags") && k <= SORT_MAX)
+				mpdc_sort_playlist(f->pend_name, "DIRECTORY / DISCNUMBER / TRACKNUMBER");
 			snprintf(msg, sizeof(msg), "Created playlist \"%s\" (%d)", f->pend_name, k);
 			ui_toast(msg);
 		}

@@ -3,6 +3,7 @@
 #include <disc/settings.h>
 #include <mpd/client.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <syslog.h>
 #include <unistd.h>
@@ -11,7 +12,8 @@
 #define LOWBAT_COUNTDOWN_S 30
 #define RELEASE_WAIT_MS 10000
 
-static gint64 idle_since, sleep_deadline;
+static gint64 idle_since, sleep_deadline, wifi_unused, bt_unused;
+static int minute_ms = 60000;
 static int lowbat_hits, lowbat_left;
 static bool warned;
 static guint lowbat_src, sleep_src, release_src;
@@ -119,9 +121,14 @@ void power_on_bat(void)
 	}
 }
 
+static bool busy(void)
+{
+	return sys.play == PS_PLAY || (sys.mode == MODE_BTRX && sys.bt_dev[0]);
+}
+
 void power_on_play_state(void)
 {
-	if (sys.play == PS_PLAY)
+	if (busy())
 		idle_since = 0;
 	else if (!idle_since)
 		idle_since = now_ms();
@@ -133,7 +140,7 @@ static gboolean idle_check(gpointer data)
 	gint64 since = idle_since > sys.last_activity ? idle_since : sys.last_activity;
 
 	(void)data;
-	if (mins <= 0 || sys.play == PS_PLAY || sys.screen != SCR_OFF || sys.shutting_down || !idle_since)
+	if (mins <= 0 || busy() || sys.screen != SCR_OFF || sys.shutting_down || !idle_since)
 		return G_SOURCE_CONTINUE;
 	if (sys.mode != MODE_PLAYER && mode_usb())
 		return G_SOURCE_CONTINUE;
@@ -141,6 +148,57 @@ static gboolean idle_check(gpointer data)
 		logmsg(LOG_INFO, "idle for %d min, powering off", mins);
 		power_off(false);
 	}
+	return G_SOURCE_CONTINUE;
+}
+
+static bool tcp_session(void)
+{
+	bool mpd = set_get_bool("net.mpd"), found = false;
+	char line[256];
+	unsigned port, st;
+	FILE *f;
+
+	if (sys.fake_hw || !(f = fopen("/proc/net/tcp", "r")))
+		return false;
+	while (!found && fgets(line, sizeof(line), f))
+		found = sscanf(line, " %*d: %*x:%x %*x:%*x %x", &port, &st) == 2 && st == 1 && (port == 22 || (mpd && port == 6600));
+	fclose(f);
+	return found;
+}
+
+static void radio_idle(const char *key, const char *name, int mins, bool used, gint64 *since)
+{
+	char msg[64];
+
+	if (used || mins <= 0 || !set_get_bool(key) || sys.mode != MODE_PLAYER) {
+		*since = 0;
+		return;
+	}
+	if (!*since)
+		*since = now_ms();
+	if (now_ms() - *since < (gint64)mins * minute_ms)
+		return;
+	*since = 0;
+	logmsg(LOG_INFO, "%s unused for %d min, turning it off", name, mins);
+	cfg_set(key, "0");
+	snprintf(msg, sizeof(msg), "%s off: unused for %d min", name, mins);
+	ev_toast(msg);
+}
+
+static gboolean radio_check(gpointer data)
+{
+	static int powered = -1;
+	gint64 now = now_ms();
+
+	(void)data;
+	if (powered != sys.powered) {
+		powered = sys.powered;
+		wifi_unused = bt_unused = 0;
+	}
+	radio_idle("wifi.enabled", "Wi-Fi", power_profile_int("wifi_idle_min"), now - sys.wifi_used < minute_ms || tcp_session(),
+		   &wifi_unused);
+	radio_idle("bt.enabled", "Bluetooth", power_profile_int("bt_idle_min"), now - sys.bt_used < minute_ms || sys.bt_dev[0] || bt_busy(),
+		   &bt_unused);
 	return G_SOURCE_CONTINUE;
 }
 
@@ -171,6 +229,8 @@ static gboolean sleep_tick(gpointer data)
 	logmsg(LOG_INFO, "sleep timer expired");
 	if (!strcmp(set_get("play.sleep_action"), "poweroff")) {
 		power_off(false);
+	} else if (sys.mode == MODE_BTRX) {
+		bt_rx_action("pause");
 	} else if ((c = mpdc())) {
 		mpd_run_pause(c, true);
 		mpdc_report("pause");
@@ -251,6 +311,11 @@ void power_off(bool reboot)
 
 void power_init(void)
 {
+	const char *m = getenv("DISC_MINUTE_MS");
+
 	idle_since = now_ms();
 	g_timeout_add_seconds(CHECK_S, idle_check, NULL);
+	if (sys.fake_hw && m && atoi(m) > 0)
+		minute_ms = atoi(m);
+	g_timeout_add(minute_ms / 2, radio_check, NULL);
 }

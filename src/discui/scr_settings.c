@@ -9,6 +9,7 @@
 #include <string.h>
 #include <sys/statvfs.h>
 #include <sys/sysinfo.h>
+#include <time.h>
 
 #define ZONES "/usr/share/discfw/zones.tsv"
 #define MAX_ROWS 96
@@ -31,7 +32,7 @@ enum kind { R_SET, R_ACTION, R_INFO, R_PAGE };
 
 enum action {
 	A_SCAN, A_RESCAN, A_LIB_RESET, A_STORAGE, A_USBDAC, A_REBOOT, A_POWEROFF, A_RESTART_UI, A_RESET_UI, A_RESET_SETTINGS, A_ZONE, A_PROFILE,
-	A_SLEEP, A_WIFI, A_BT, A_EQ
+	A_SLEEP, A_WIFI, A_BT, A_EQ, A_SETTIME, A_BTRX
 };
 
 struct srow {
@@ -235,6 +236,7 @@ static void system_rows(struct spage *p)
 	add_action(p, A_RESET_SETTINGS, "Reset all settings…", NULL);
 	add_action(p, A_STORAGE, "USB storage…", NULL);
 	add_action(p, A_USBDAC, "USB DAC…", NULL);
+	add_action(p, A_BTRX, "Bluetooth receiver…", NULL);
 	add_action(p, A_REBOOT, "Reboot", NULL);
 	add_action(p, A_POWEROFF, "Power off", NULL);
 }
@@ -278,6 +280,8 @@ static void build(struct spage *p)
 		add_action(p, A_WIFI, "Networks", NULL);
 	if (!strcmp(p->id, "bluetooth"))
 		add_action(p, A_BT, "Devices", NULL);
+	if (!strcmp(p->id, "time"))
+		add_action(p, A_SETTIME, "Set date and time…", NULL);
 	if (!strcmp(p->id, "playback"))
 		add_action(p, A_SLEEP, app.sys.sleep_left ? "Sleep timer (running)" : "Sleep timer", NULL);
 	if (!strcmp(p->id, "audio")) {
@@ -448,6 +452,28 @@ static void mode_picked(int idx, void *ctx)
 	sysc_send("mode %s %s", (const char *)ctx, idx ? "always" : "once");
 }
 
+static void time_picked(time_t t, void *ctx)
+{
+	(void)ctx;
+	sysc_send("time set %ld", (long)t);
+}
+
+static void set_time(void)
+{
+	time_t t = time(NULL);
+	long build;
+	struct tm tm;
+	FILE *f;
+
+	localtime_r(&t, &tm);
+	if (tm.tm_year < 125 && (f = fopen("/etc/discfw-build", "r"))) {
+		if (fscanf(f, "%ld", &build) == 1)
+			t = build;
+		fclose(f);
+	}
+	ui_datetime_input("Date and time", t, time_picked, NULL);
+}
+
 static const int sleep_mins[] = { 0, 15, 30, 45, 60, 90, 120 };
 
 static void sleep_picked(int idx, void *ctx)
@@ -487,6 +513,9 @@ static void click(void *ctx, int idx)
 	case A_USBDAC:
 		ui_choice("Restart as USB DAC? The USB shell is off in this mode.", "Once", "Always", mode_picked, "usbdac");
 		break;
+	case A_BTRX:
+		ui_choice("Restart as a Bluetooth receiver? A phone plays through this player.", "Once", "Always", mode_picked, "btrx");
+		break;
 	case A_REBOOT:
 		ui_confirm("Reboot now?", "Reboot", do_power, "reboot");
 		break;
@@ -516,6 +545,9 @@ static void click(void *ctx, int idx)
 		break;
 	case A_EQ:
 		nav_push(&scr_eq, NULL);
+		break;
+	case A_SETTIME:
+		set_time();
 		break;
 	}
 }

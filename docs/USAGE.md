@@ -36,6 +36,7 @@ The UI, buttons, settings, network, Bluetooth and command-line tools. "On the pl
 - Playlists are MPD stored playlists, each with its own play order.
 - The queue holds up to 65,536 songs.
 - The Queue and playlists load 100 songs at a time while you scroll, so even a whole-library queue opens at once. Album or folder headers (`pl.group`) show for lists up to 2,000 songs. Sort works up to 5,000.
+- A playlist created from a folder (Create playlist, or Add to playlist → New playlist) keeps the folder order, or with `lib.playlist_sort` = Tags is sorted by folder, disc and track number (up to 5,000 songs). Playlists from the Library are always in album, disc and track order.
 
 ## Buttons
 
@@ -64,11 +65,9 @@ discfw reset KEY
 discfw cfg KEY            # read the file directly, without the daemon
 ```
 
-These settings are shown but **do nothing yet**: `time.ntp`, `audio.pause_bt_loss`, `lib.playlist_sort`, `bt.autoreconnect`, `power.<profile>.wifi_idle_min`, `power.<profile>.bt_idle_min`.
-
 ## Music and library
 
-- Put music on a microSD card (exFAT or FAT32), with a card reader or in [USB storage mode](#usb-storage-and-usb-dac). The player mounts it read-only at `/media/sd`.
+- Put music on a microSD card (exFAT or FAT32), with a card reader or in [USB storage mode](#modes). The player mounts it read-only at `/media/sd`.
 - Formats: see [README](../README.md#formats). PCM from 32 kHz to 384 kHz; other rates are resampled to 44.1 kHz. M3U files on the card are not shown.
 - The library is MPD's database in `/usr/data/discfw/mpd/`. `lib.scan` sets when it scans: when the card changes (default), on every mount, or only by hand. Scans run at low priority and never while the card is out.
 - On the player: `discfw library scan` (new and changed files), `discfw library rescan` (everything), `discfw library reset` (delete the database).
@@ -98,7 +97,7 @@ Lyrics are read from the card only (no internet). Synced lyrics win over plain t
 - On the player: Settings → Wi-Fi → Networks. Scan, connect (a keyboard opens for the password), change the password, forget, hidden networks, status. The password itself is never stored, only the WPA key made from it.
 - The status page shows the IP address and the host name `snowsky-disk-XXXX` (XXXX = the last 4 hex digits of the Wi-Fi MAC address).
 - mDNS announces `snowsky-disk-XXXX.local` with SSH, SFTP and MPD services, and `_discfw._tcp` with TXT `model` and `version` (the build time). `avahi-browse -rt _discfw._tcp` lists every player on the network.
-- NTP sets the clock after each DHCP lease.
+- NTP sets the clock after each DHCP lease (`time.ntp`, on by default).
 - From the PC over USB: `scripts/disc-wifi add "SSID"` (asks for the password), `scripts/disc-wifi remove SSID | list | status | on | off`.
 - On the player: `discfw wifi status | scan | list | connect ssid=S [pass=P] [hidden=1] | forget ssid=S`.
 
@@ -123,7 +122,8 @@ Lyrics are read from the card only (no internet). Synced lyrics win over plain t
 
 - On the player: Settings → Bluetooth → Devices. Search, pair, connect, disconnect, forget. Pairing also trusts and connects.
 - Pairing works only in the 35 s after you start it on the player.
-- When headphones connect, MPD switches to them. When they disconnect, playback pauses, so no sound comes from the jack unexpectedly. Paired headphones reconnect by themselves.
+- When headphones connect, MPD switches to them. When they disconnect, playback pauses, so no sound comes from the jack unexpectedly (`audio.pause_bt_loss`; off: playback goes on through the DAC).
+- `bt.autoreconnect` (on by default): at Bluetooth start the player connects the first paired headphones that are on, BlueZ reconnects after a lost link, and discsys reconnects after a bluetoothd restart. Off: the player never connects by itself, but headphones can still connect to it. Changing it restarts bluetoothd, which drops the connection.
 - Headphone battery: in the status bar, on the lock screen and in the device list, with a warning at 20 %. Headphones send it over the hands-free link (HFP), so `bt.battery` (on by default) also opens an HFP link, never call audio. Turn it off for A2DP only.
 - Headphone buttons (AVRCP): play, pause, next and previous track.
 - **Absolute volume** (`bt.abs_volume`, off by default): the volume goes to the headphones' own amplifier over AVRCP (0–127) instead of scaling the audio, and the headphones' volume buttons move the player's volume. It starts about 3 s after connecting, once the headphones report their volume. Turning it on can make the sound louder at the same percentage (the software attenuation goes away), so lower the volume first. MPD's Bluetooth volume then stays at 100 %, so other MPD clients show 100; a volume they set still reaches the headphones. Headphones without it fall back to software volume ("no absolute volume" toast). Turning the setting off sets the headphones to full and returns to software volume. Devices → Details shows the state; on the player: `discfw bt absvol`.
@@ -147,17 +147,25 @@ Changing `bt.sbc_quality` or `bt.ldac_quality` restarts Bluetooth.
 - From the PC over USB: `scripts/disc-bt on | off | scan [SECS] | pair MAC | connect MAC | disconnect [MAC] | forget MAC | list | status`.
 - On the player: `discfw bt list | scan [SECS] | pair|connect|disconnect|forget MAC | codec MAC auto|SBC|AAC|aptX|aptX-HD|LDAC|Opus`.
 
-## USB storage and USB DAC
+## Modes
 
-Besides Player, there are two USB modes. The player restarts into a mode:
+Besides Player, there are three modes: USB storage, USB DAC and Bluetooth receiver. The player restarts into a mode:
 
 - **Once:** any restart or power-off returns to Player.
 - **Always:** it starts in that mode at every power-on, until you leave with "Back to player".
 
-Enter: Settings → System → USB storage… or USB DAC…, or `discfw mode storage|usbdac [once|always]` on the player. `discfw mode player` goes back.
+Enter: Settings → System → USB storage…, USB DAC… or Bluetooth receiver…, or `discfw mode storage|usbdac|btrx [once|always]` on the player. `discfw mode player` goes back.
 
 - **USB storage:** the PC sees the whole microSD card as a removable drive, read-write. The USB shell stays. Nothing plays. To leave, eject on the PC, then tap "Back to player". In Once mode it also leaves when the PC ejects the drive or the cable is unplugged. Then it scans the library (`lib.scan_after_usb`, on by default).
 - **USB DAC:** a USB Audio Class 2 sound card "discfw USB DAC": stereo, 32-bit, 32–384 kHz, no DSD. The volume keys and the slider on the screen set the DAC volume. The PC's volume scales the signal. Output goes to the DAC, or to S/PDIF with `audio.spdif` (352.8 and 384 kHz are halved for S/PDIF). There is no USB shell in this mode, so use SSH. Leave with "Back to player".
+- **Bluetooth receiver:** a phone plays through the player, like Bluetooth headphones. Codecs: SBC, AAC, aptX, aptX HD (no LDAC). Bluetooth is on in this mode whatever `bt.enabled` says.
+  - Pairing: with no phone paired yet, the player is visible for 3 minutes after the start; otherwise tap "Pair a phone". Pick the player's name on the phone. Paired phones connect without that.
+  - The screen shows the phone, codec, sample rate and the song from the phone, with previous, play/pause and next. The Play button and its double press and hold do the same.
+  - Volume: the DAC sets it, once. The phone's volume (absolute volume) and the player's keys and slider move the same level (`vol.btrx` in `state`).
+  - A second phone that connects replaces the first; headphones that try to connect are disconnected.
+  - Output goes to the DAC with the Headphones EQ preset, or to S/PDIF with `audio.spdif` (then at the phone's volume). Unplugging the headphones pauses the phone (`audio.pause_jack_out`). The sleep timer pauses the phone.
+  - It never powers off while a phone is connected. The USB shell stays.
+  - On the player: `discfw bt visible on|off`.
 - While on USB power, these modes never power off when idle.
 
 ## Battery and power
@@ -167,7 +175,9 @@ Enter: Settings → System → USB storage… or USB DAC…, or `discfw mode sto
 - With a limit set, the ⚡ button in the shade charges to 100 % once. The limit is back after you unplug (`discfw charge full|limit`).
 - `battery.current`: normal (1.3 A) or reduced (0.6 A). `battery.temp_max`: stop charging above this battery temperature (0 = off). How it works: [STOCK_KERNEL.md](STOCK_KERNEL.md#charger-sgm41513).
 - Low battery: a warning at `power.lowbat_warn` %. At `power.lowbat_off` % or below `power.lowbat_mv`, a 30 s countdown, then power-off.
-- Power profiles: `power.battery` and `power.charger` pick saver, balanced, performance or custom (`power.<profile>.*`: dim and off timeouts, idle power-off, DAC power-down, animations). `dac_off_s` powers the DAC down after that many seconds without a DAC stream (Saver 60, others 0 = never); the first track after it starts ~1.3 s late, the time a full DAC init takes.
+- Power profiles: `power.battery` and `power.charger` pick saver, balanced, performance or custom (`power.<profile>.*`: dim and off timeouts, idle power-off, Wi-Fi and Bluetooth off when unused, DAC power-down, animations). `dac_off_s` powers the DAC down after that many seconds without a DAC stream (Saver 60, others 0 = never); the first track after it starts ~1.3 s late, the time a full DAC init takes.
+- `wifi_idle_min` / `bt_idle_min` (0 = never) turn Wi-Fi or Bluetooth off, like the shade toggle, after that many minutes unused (Player mode only). Wi-Fi is in use while an SSH, SFTP or MPD (with `net.mpd`) client is connected or its settings screen is open; Bluetooth while headphones are connected, a search or pairing runs, or its settings screen is open. A toast says when it happens; turn it on again in the shade.
+- While the screen is off, the display engine stops too (3–4 mA less).
 - Standby is a clean power-off. The next start restores the queue, position, folder and screen.
 - Sleep timer: `discfw sleep MIN` on the player. `play.sleep_action` picks pause or power-off.
 - On the player: `discctl battery` prints `cap mv ma temp limit skip state vbus stage cycles health typec ichg`. States: `battery`, `charging`, `full`, `held` (stopped at the limit), `hot`, `idle`.
@@ -209,12 +219,13 @@ discfw poweroff | reboot
 discfw ui state | dump [top] | tap X Y | hold X Y [MS] | swipe X1 Y1 X2 Y2 [MS] | back | home | goto SCREEN | folder PATH | shot PATH
 ```
 
-`discfw mode`: see [USB storage and USB DAC](#usb-storage-and-usb-dac). `discfw ui` talks to the UI's debug socket `/run/discui.sock` (`shot` saves a PNG). From the PC, `scripts/disc-shot FILE.png` takes a screenshot.
+`discfw mode`: see [Modes](#modes). `discfw ui` talks to the UI's debug socket `/run/discui.sock` (`shot` saves a PNG). From the PC, `scripts/disc-shot FILE.png` takes a screenshot.
 
 ## Time
 
 - Time zone: `time.zone` (list in `/usr/share/discfw/zones.tsv`).
-- NTP sets the clock. The RTC keeps it while the player is off.
+- NTP sets the clock (`time.ntp`). The RTC keeps it while the player is off.
+- Set it by hand: Settings → Time → Set date and time… (local time; on the player `discfw time set EPOCH`). It goes to the RTC and counts as set, so no `?`. The earliest time is the image's build time; a connected Wi-Fi with NTP on corrects it at the next lease.
 - The RTC stops in mask-ROM mode and resets after a 6 s Power hold. Then the player uses the last saved time (at least the image's build time) and shows `?` until the next NTP sync. `clock.log` shows which time each boot used.
 
 ## Logs and state

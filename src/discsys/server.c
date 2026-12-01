@@ -98,6 +98,15 @@ static void snapshot(struct client *cl, const char *tag)
 	kv_int(&b, "usb", mode_usb());
 	kv_int(&b, "always", sys.mode_always);
 	kv_int(&b, "uacrate", sys.uac_rate);
+	if (sys.mode == MODE_BTRX) {
+		kv_str(&b, "rxstatus", sys.rx.status);
+		kv_str(&b, "rxtitle", sys.rx.title);
+		kv_str(&b, "rxartist", sys.rx.artist);
+		kv_str(&b, "rxalbum", sys.rx.album);
+		kv_int(&b, "rxrate", sys.rx.rate);
+		kv_int(&b, "rxvisible", sys.rx.visible);
+		kv_str(&b, "rxname", sys.rx.name);
+	}
 	kv_int(&b, "sleep", sys.sleep_left_s);
 	power_status(&b);
 	reply(cl, &b);
@@ -134,6 +143,7 @@ static void handle(struct client *cl, char *line)
 				clients[i].ui = false;
 			cl->ui = true;
 			cl->missed = 0;
+			screen_ui_started();
 		}
 		ok(cl);
 		snapshot(cl, "!state");
@@ -239,6 +249,7 @@ static void handle(struct client *cl, char *line)
 			kv_word(line, 2, mac, sizeof(mac));
 		kv_word(line, 3, arg, sizeof(arg));
 		kv_init(&out);
+		*(cmd[0] == 'w' ? &sys.wifi_used : &sys.bt_used) = now_ms();
 		r = cmd[0] == 'w' ? wifi_command(a1, ssid, pass, kv_get_int(line, "hidden", 0), &out, e, sizeof(e)) : bt_command(a1, mac, arg, &out, e, sizeof(e));
 		if (out.s)
 			lc_puts(&cl->c, out.s);
@@ -264,6 +275,14 @@ static void handle(struct client *cl, char *line)
 			err(cl, "charger not available");
 		else
 			ok(cl);
+	} else if (!strcmp(cmd, "time") && !strcmp(a1, "set")) {
+		char e[96];
+		if (cfg_time_set(atol(a2), e, sizeof(e))) {
+			err(cl, e);
+		} else {
+			ok(cl);
+			ev_toast("Clock set");
+		}
 	} else if (!strcmp(cmd, "mode")) {
 		char e[96];
 		if (mode_request(a1, a2, e, sizeof(e)))

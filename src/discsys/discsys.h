@@ -7,13 +7,19 @@
 enum play_state { PS_UNKNOWN, PS_STOP, PS_PLAY, PS_PAUSE };
 enum screen_state { SCR_ON, SCR_DIM, SCR_OFF };
 enum output { OUT_DAC, OUT_BT };
-enum boot_mode { MODE_PLAYER, MODE_STORAGE, MODE_USBDAC };
+enum boot_mode { MODE_PLAYER, MODE_STORAGE, MODE_USBDAC, MODE_BTRX };
 
 struct bat {
 	bool valid;
 	int cap, mv, ma, temp;
 	bool skip;
 	char state[16], vbus[16], stage[16];
+};
+
+struct rx {
+	char status[16], title[128], artist[128], album[128], name[64];
+	int rate;
+	bool visible;
 };
 
 struct sys {
@@ -37,6 +43,8 @@ struct sys {
 	int sleep_left_s;
 	bool shutting_down;
 	gint64 last_activity;
+	gint64 wifi_used, bt_used;
+	struct rx rx;
 };
 
 extern struct sys sys;
@@ -55,6 +63,7 @@ void cfg_init(void);
 int cfg_set(const char *key, const char *val);
 void cfg_flush(void);
 void cfg_list(struct kvbuf *out, const char *prefix);
+int cfg_time_set(long t, char *err, size_t errlen);
 
 void state_init(void);
 int state_get_int(const char *key, int def);
@@ -84,6 +93,9 @@ void bt_init(void);
 void bt_play_state(void);
 int bt_command(const char *verb, const char *mac, const char *arg, struct kvbuf *out, char *err, size_t errlen);
 bool bt_abs_ready(void);
+bool bt_busy(void);
+bool bt_rx_playing(void);
+void bt_rx_action(const char *a);
 int bt_abs_level(void);
 void bt_abs_set(int level);
 int wifi_command(const char *verb, const char *ssid, const char *pass, bool hidden, struct kvbuf *out, char *err, size_t errlen);
@@ -123,6 +135,7 @@ void screen_toggle(void);
 void screen_unlock(void);
 void screen_activity(void);
 void screen_ui_drawn(void);
+void screen_ui_started(void);
 void screen_reschedule(void);
 void screen_brightness_changed(void);
 

@@ -12,6 +12,7 @@
 #define SAVE_DELAY_S 2
 #define ZONES "/usr/share/discfw/zones.tsv"
 #define APPLY_HELPER "/usr/libexec/discfw/apply"
+#define TIME_MAX 2145916799L
 
 static guint save_src, reload_src;
 static GHashTable *state;
@@ -86,6 +87,48 @@ static void tz_apply(void)
 	tzset();
 }
 
+static void touch(const char *path)
+{
+	FILE *f = fopen(path, "a");
+
+	if (f)
+		fclose(f);
+}
+
+int cfg_time_set(long t, char *err, size_t errlen)
+{
+	char *argv[] = { "/sbin/hwclock", "-w", "-u", NULL };
+	struct timespec ts = { .tv_sec = t };
+	long floor = 0;
+	FILE *f;
+
+	if ((f = fopen("/etc/discfw-build", "r"))) {
+		if (fscanf(f, "%ld", &floor) != 1)
+			floor = 0;
+		fclose(f);
+	}
+	if (t < floor || t > TIME_MAX) {
+		snprintf(err, errlen, t < floor ? "Before the firmware's build date" : "After 2037");
+		return -1;
+	}
+	logmsg(LOG_INFO, "clock set by hand to %ld", t);
+	if (sys.fake_hw)
+		return 0;
+	if (clock_settime(CLOCK_REALTIME, &ts)) {
+		snprintf(err, errlen, "Can't set the clock");
+		return -1;
+	}
+	g_spawn_async(NULL, argv, NULL, G_SPAWN_STDOUT_TO_DEV_NULL | G_SPAWN_STDERR_TO_DEV_NULL, NULL, NULL, NULL, NULL);
+	if ((f = fopen(disc_data_path("clock.new"), "w"))) {
+		fprintf(f, "%ld\n", t);
+		fclose(f);
+		rename(disc_data_path("clock.new"), disc_data_path("clock"));
+	}
+	touch(disc_data_path("clock.rtc"));
+	touch(disc_run_path("time.synced"));
+	return 0;
+}
+
 static void spawn_apply(const char *key)
 {
 	char *argv[] = { APPLY_HELPER, (char *)key, NULL };
@@ -107,7 +150,7 @@ static bool prefix(const char *s, const char *p)
 
 static void apply(const char *key)
 {
-	if (prefix(key, "battery.") || prefix(key, "audio.")) {
+	if (prefix(key, "battery.") || prefix(key, "audio.") || prefix(key, "power.")) {
 		if (reload_src)
 			g_source_remove(reload_src);
 		reload_src = g_timeout_add(300, discd_reload, NULL);
@@ -127,7 +170,8 @@ static void apply(const char *key)
 	else if (!strcmp(key, "bt.abs_volume"))
 		volume_abs_sync();
 	else if (!strcmp(key, "wifi.enabled") || !strcmp(key, "bt.enabled") || prefix(key, "net.") || !strcmp(key, "bt.battery") ||
-		 !strcmp(key, "bt.sbc_quality") || !strcmp(key, "bt.ldac_quality"))
+		 !strcmp(key, "bt.sbc_quality") || !strcmp(key, "bt.ldac_quality") || !strcmp(key, "bt.autoreconnect") ||
+		 !strcmp(key, "time.ntp"))
 		spawn_apply(key);
 	else if (!strcmp(key, "lib.cue_charset")) {
 		spawn_apply(key);

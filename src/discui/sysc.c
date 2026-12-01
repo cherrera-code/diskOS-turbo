@@ -107,6 +107,30 @@ static void parse_bt(const char *line, const char *name_key, const char *bat_key
 	app.sys.bt_bat = kv_get_int(line, bat_key, -1);
 }
 
+static void rx_str(const char *line, const char *prefix, const char *name, char *out, size_t len)
+{
+	char key[24];
+
+	snprintf(key, sizeof(key), "%s%s", prefix, name);
+	if (!kv_get(line, key, out, len))
+		out[0] = 0;
+}
+
+static void parse_rx(const char *line, const char *prefix)
+{
+	char key[24];
+
+	rx_str(line, prefix, "status", app.sys.rx.status, sizeof(app.sys.rx.status));
+	rx_str(line, prefix, "title", app.sys.rx.title, sizeof(app.sys.rx.title));
+	rx_str(line, prefix, "artist", app.sys.rx.artist, sizeof(app.sys.rx.artist));
+	rx_str(line, prefix, "album", app.sys.rx.album, sizeof(app.sys.rx.album));
+	rx_str(line, prefix, "name", app.sys.rx.name, sizeof(app.sys.rx.name));
+	snprintf(key, sizeof(key), "%srate", prefix);
+	app.sys.rx.rate = kv_get_int(line, key, 0);
+	snprintf(key, sizeof(key), "%svisible", prefix);
+	app.sys.rx.visible = kv_get_int(line, key, 0);
+}
+
 static void parse_power(const char *line)
 {
 	app.sys.powered = kv_get_int(line, "powered", 0);
@@ -141,6 +165,7 @@ static void on_line(struct lconn *c, char *line, void *arg)
 		app.sys.usb = kv_get_int(line, "usb", 0);
 		app.sys.mode_always = kv_get_int(line, "always", 0);
 		app.sys.uac_rate = kv_get_int(line, "uacrate", 0);
+		parse_rx(line, "rx");
 		app.sys.sleep_left = kv_get_int(line, "sleep", 0);
 		parse_power(line);
 	} else if (!strcmp(tag, "!screen")) {
@@ -151,12 +176,16 @@ static void on_line(struct lconn *c, char *line, void *arg)
 		app.sys.out_bt = !strcmp(v, "bt");
 		app_notify(EV_VOLUME);
 		kv_get(line, "src", v, sizeof(v));
-		if (!strcmp(v, "headset"))
+		if (!strcmp(v, "headset") || !strcmp(v, "phone"))
 			ui_volume_overlay();
 	} else if (!strcmp(tag, "!bat")) {
 		parse_bat(line);
 	} else if (!strcmp(tag, "!bt")) {
+		kv_get(line, "dev", app.sys.bt_dev, sizeof(app.sys.bt_dev));
 		parse_bt(line, "name", "battery", "codec");
+		app_notify(EV_SYS);
+	} else if (!strcmp(tag, "!btrx")) {
+		parse_rx(line, "");
 		app_notify(EV_SYS);
 	} else if (!strcmp(tag, "!mode")) {
 		app.sys.usb = kv_get_int(line, "usb", 0);

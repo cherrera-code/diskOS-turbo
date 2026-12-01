@@ -69,6 +69,11 @@ static void on_jack(bool plugged)
 {
 	struct mpd_connection *c;
 
+	if (!plugged && sys.mode == MODE_BTRX && bt_rx_playing() && set_get_bool("audio.pause_jack_out")) {
+		logmsg(LOG_INFO, "headphones unplugged, pausing the phone");
+		bt_rx_action("pause");
+		return;
+	}
 	if (plugged || sys.mode != MODE_PLAYER || sys.output != OUT_DAC || sys.play != PS_PLAY || !set_get_bool("audio.pause_jack_out"))
 		return;
 	logmsg(LOG_INFO, "headphones unplugged, pausing");

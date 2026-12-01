@@ -1,7 +1,8 @@
 #!/bin/sh
 # Folder and library playback regression test on the host: a real MPD (null output) and the headless discui, driven
 # through its debug socket. Covers start track, rejected files, play through folders (chain, stale state, wrap, stop),
-# recursive order, shuffle, CUE sheets, the Library Songs, Hi-res and Recently added menus, and Add to playlist. Needs mpd, mpc, socat, ffmpeg.
+# recursive order, shuffle, CUE sheets, the Library Songs, Hi-res and Recently added menus, Add to playlist, and the
+# order of a playlist created from a folder (lib.playlist_sort). Needs mpd, mpc, socat, ffmpeg.
 # Usage: scripts/host-foldertest
 set -e
 TOP=$(cd "$(dirname "$0")/.." && pwd)
@@ -298,6 +299,27 @@ ui back
 ui goto queue
 sleep 0.5
 check "queue over 2000 songs: opens at the current song, its page loaded" "$(texts | grep -o '|10.flac|')" "|10.flac|"
+
+tone TG/a.flac 1.5 -metadata disc=1 -metadata track=2
+tone TG/b.flac 1.5 -metadata disc=1 -metadata track=1
+tone TG/c.flac 1.5 -metadata disc=2 -metadata track=1
+tone TG/d.flac 1.5 -metadata disc=1 -metadata track=3
+m update --wait TG
+tgpl() { mpc -h "$R/mpd.sock" -f %file% playlist TG | tr '\n' ' '; }
+create_tg() {
+	rm -f "$W/data/mpd/playlists/TG.m3u"
+	ui folder "$M/TG"
+	ui tap 180 41
+	sleep 0.8
+	ui tap 180 "$(lib_row 3)"
+	sleep 1
+}
+start_ui lib.playlist_sort=folder
+create_tg
+check "Create playlist, lib.playlist_sort=folder: folder order" "$(tgpl)" "TG/a.flac TG/b.flac TG/c.flac TG/d.flac "
+start_ui lib.playlist_sort=tags
+create_tg
+check "Create playlist, lib.playlist_sort=tags: disc and track order" "$(tgpl)" "TG/b.flac TG/a.flac TG/d.flac TG/c.flac "
 
 if grep -qE "ERROR: AddressSanitizer|runtime error" "$W/discui.log"; then
 	fail=$((fail + 1))
