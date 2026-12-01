@@ -153,16 +153,6 @@ scripts/disc-flash stock
 
 Then steps 4–6 above. This writes FiiO's original V2.57 root file system (`output/images/stock-rootfs-v257-96M.bin`). Your stock settings stay. discfw's folder `/usr/data/discfw` stays too, and stock ignores it.
 
-## First steps
-
-- **Music:** copy music to a microSD card (exFAT or FAT32). discfw adds a new card to its library by itself. Folders play at once, even before the scan ends.
-- **Wi-Fi:** Settings → Wi-Fi → Networks, pick your network, type the password. The Wi-Fi status page shows the IP address and the host name (`snowsky-disk-XXXX`).
-- **SSH:** set a password in Settings → Wi-Fi → SSH password, then `ssh -4 root@snowsky-disk-XXXX.local`. For key login, use `ssh-copy-id`, put your `.pub` file into an `SSH` folder on the card, or run `scripts/disc-ssh-key` over USB.
-- **MPD apps:** connect any MPD client to port 6600.
-- **USB root shell:** `scripts/disc-sh`. Your user needs access to serial ports (often the `dialout` or `uucp` group).
-
-All commands, settings and features: [docs/USAGE.md](docs/USAGE.md).
-
 ## Hardware
 
 | Part | What |
