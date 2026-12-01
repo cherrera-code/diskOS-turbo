@@ -7,10 +7,20 @@ mkdir -p "$TARGET/media/sd" "$TARGET/usr/share/discfw"
 printf 'P6\n1 1\n255\n\0\0\0' > "$TARGET/usr/share/discfw/splash.ppm"
 date +%s > "$TARGET/etc/discfw-build"
 version=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+commit=$(GIT_OPTIONAL_LOCKS=0 git -C "$BOARD" rev-parse --short=7 HEAD 2>/dev/null) || commit=unknown
+[ "$commit" = unknown ] || GIT_OPTIONAL_LOCKS=0 git -C "$BOARD" diff --quiet HEAD -- 2>/dev/null || commit="$commit-dirty"
 {
-	echo "discfw $version"
-	echo "buildroot $BR2_VERSION_FULL"
+	echo "discfw $version $commit"
+	echo "buildroot $BR2_VERSION"
 } > "$TARGET/etc/discfw-release"
+cat > "$TARGET/usr/lib/os-release" <<EOF
+NAME=discfw
+ID=discfw
+VERSION="$version ($commit)"
+BUILD_ID=$commit
+PRETTY_NAME="discfw $version ($commit)"
+HOME_URL=https://github.com/olegantonyan/discfw
+EOF
 printf 'type _discfw._tcp\nport 22\ntxt model=FiiO Snowsky Disc\ntxt version=%s\n' "$version" > "$TARGET/etc/mdns.d/discfw.service"
 rm -f "$TARGET/etc/init.d/S95mpd" "$TARGET/etc/init.d/S50crond" "$TARGET/etc/init.d/S50mdnsd" "$TARGET/etc/mpd.conf" "$TARGET/etc/default/dropbear"
 install -d "$TARGET/usr/data" "$TARGET/oldroot"

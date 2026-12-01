@@ -29,7 +29,7 @@ All come from FiiO's official V2.57 update file, `https://fiio-firmware.fiio.net
 | `wifi_bcm/nvram_ap6212a.txt` | proprietary | board calibration for the radio | `bcmdhd` |
 | `bt_bcm/BCM4343A1_001.002.009.1026.1055.hcd` | Broadcom, proprietary | Bluetooth patch | `brcm_patchram_plus` |
 
-discfw uses its own `wifi_bcm/config.txt` (`PM=2`, see below). The build also keeps FiiO's kernel (`xImage-stock-v257`, not flashed) and the stock root file system (`stock-rootfs-v257-96M.bin`, for `disc-flash stock`).
+The other radio files in V2.57 (the factory-test Wi-Fi firmware, `BCM43438_A1.cal`, six Bluetooth patches for other chips and revisions) are not installed. Settings → About lists these parts (`package/disc-stock-blobs/blobs.tsv`). discfw uses its own `wifi_bcm/config.txt` (`PM=2`, see below). The build also keeps FiiO's kernel (`xImage-stock-v257`, not flashed) and the stock root file system (`stock-rootfs-v257-96M.bin`, for `disc-flash stock`).
 
 The kernel and the modules are GPL, but FiiO has not published their source. FiiO's open-source page: `https://fiio.com/opensourcelicenses` (written offer, `support@fiio.net`). Do not publish images built from this tree: they contain these files (`DISC_STOCK_BLOBS_REDISTRIBUTE = NO`).
 

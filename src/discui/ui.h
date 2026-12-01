@@ -6,6 +6,7 @@
 #define HEADER_Y 30
 #define CONTENT_Y 62
 #define ROW_H 48
+#define DISCFW_REPO "github.com/olegantonyan/discfw"
 
 struct screen_ops {
 	const char *name;
@@ -115,7 +116,7 @@ lv_obj_t *ui_modal(void (*closed)(void *ctx), void *ctx);
 
 extern const struct screen_ops scr_home, scr_folders, scr_np, scr_queue, scr_playlists, scr_playlist, scr_library,
 	scr_settings, scr_settings_page, scr_wifi, scr_bt, scr_mode, scr_eq, scr_eq_presets, scr_eq_edit, scr_eq_param,
-	scr_eq_filter;
+	scr_eq_filter, scr_credits;
 
 struct eq_preset;
 void eq_open_editor(const char *id);
@@ -129,5 +130,7 @@ void folders_open_uri(const char *uri);
 void playlist_add_uris(char *const *uris, int n, const char *suggest);
 void settings_open_page(const char *page);
 const char *settings_page_id(void);
+int about_entries(const char *which);
+void about_qr(void);
 _Noreturn void ui_restart(void);
 const char *fmt_time(char *buf, size_t len, unsigned ms);

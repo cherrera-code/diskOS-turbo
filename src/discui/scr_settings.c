@@ -4,12 +4,19 @@
 #include <disc/conn.h>
 #include <disc/kv.h>
 #include <disc/settings.h>
+#include <arpa/inet.h>
+#include <ctype.h>
+#include <ifaddrs.h>
+#include <netinet/in.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/sysinfo.h>
+#include <sys/utsname.h>
 #include <time.h>
+#include <unistd.h>
 
 #define ZONES "/usr/share/discfw/zones.tsv"
 #define MAX_ROWS 96
@@ -25,14 +32,15 @@ static const struct page_def pages[] = {
 	{ "battery", "Battery", LV_SYMBOL_BATTERY_3 },  { "library", "Library", LV_SYMBOL_DIRECTORY },
 	{ "wifi", "Wi-Fi", LV_SYMBOL_WIFI },            { "bluetooth", "Bluetooth", LV_SYMBOL_BLUETOOTH },
 	{ "time", "Time", LV_SYMBOL_BELL },             { "system", "System", LV_SYMBOL_SETTINGS },
+	{ "about", "About", LV_SYMBOL_FILE },
 };
 #define N_PAGES (int)(sizeof(pages) / sizeof(pages[0]))
 
-enum kind { R_SET, R_ACTION, R_INFO, R_PAGE };
+enum kind { R_SET, R_ACTION, R_INFO, R_PAGE, R_KV, R_HEADER };
 
 enum action {
 	A_SCAN, A_RESCAN, A_LIB_RESET, A_STORAGE, A_USBDAC, A_REBOOT, A_POWEROFF, A_RESTART_UI, A_RESET_UI, A_RESET_SETTINGS, A_ZONE, A_PROFILE,
-	A_SLEEP, A_WIFI, A_BT, A_EQ, A_SETTIME, A_BTRX
+	A_SLEEP, A_WIFI, A_BT, A_EQ, A_SETTIME, A_BTRX, A_SOURCE, A_LICENSE, A_BLOBS, A_OSS
 };
 
 struct srow {
@@ -50,6 +58,8 @@ struct spage {
 	int n;
 	lv_timer_t *timer;
 	char bat[512];
+	char bt_addr[24];
+	int packages;
 	int target;
 };
 
@@ -141,13 +151,27 @@ static void add_info(struct spage *p, const char *text)
 	snprintf(add(p, R_INFO)->text, sizeof(p->rows[0].text), "%s", text);
 }
 
-static void add_action(struct spage *p, int action, const char *text, const char *arg)
+static struct srow *add_action(struct spage *p, int action, const char *text, const char *arg)
 {
 	struct srow *r = add(p, R_ACTION);
 
 	r->action = action;
 	r->arg = arg;
 	snprintf(r->text, sizeof(r->text), "%s", text);
+	return r;
+}
+
+static void add_header(struct spage *p, const char *text)
+{
+	snprintf(add(p, R_HEADER)->text, sizeof(p->rows[0].text), "%s", text);
+}
+
+static void add_kv(struct spage *p, const char *label, const char *value)
+{
+	struct srow *r = add(p, R_KV);
+
+	snprintf(r->text, sizeof(r->text), "%s", label);
+	snprintf(r->sub, sizeof(r->sub), "%s", value);
 }
 
 static void add_settings(struct spage *p, const char *page)
@@ -206,31 +230,6 @@ static void battery_rows(struct spage *p)
 
 static void system_rows(struct spage *p)
 {
-	char line[160], rel[96] = "";
-	struct sysinfo si;
-	struct statvfs vs;
-	FILE *f = fopen("/etc/discfw-release", "r");
-
-	if (f) {
-		if (fgets(rel, sizeof(rel), f))
-			rel[strcspn(rel, "\n")] = 0;
-		fclose(f);
-	}
-	add_info(p, rel[0] ? rel : "discfw");
-	if (sysinfo(&si) == 0) {
-		snprintf(line, sizeof(line), "Up %ld h %02ld min · RAM free %lu MB", si.uptime / 3600, si.uptime / 60 % 60,
-			 (unsigned long)((uint64_t)(si.freeram + si.bufferram) * si.mem_unit >> 20));
-		add_info(p, line);
-	}
-	if (statvfs(disc_data_path("."), &vs) == 0) {
-		snprintf(line, sizeof(line), "Data partition: %llu MB free", (unsigned long long)vs.f_bavail * vs.f_frsize >> 20);
-		add_info(p, line);
-	}
-	if (statvfs(disc_music_root(), &vs) == 0 && vs.f_blocks) {
-		snprintf(line, sizeof(line), "SD card: %llu / %llu GB free", (unsigned long long)vs.f_bavail * vs.f_frsize >> 30,
-			 (unsigned long long)vs.f_blocks * vs.f_frsize >> 30);
-		add_info(p, line);
-	}
 	add_action(p, A_RESTART_UI, "Restart interface", NULL);
 	add_action(p, A_RESET_UI, "Forget folder positions…", NULL);
 	add_action(p, A_RESET_SETTINGS, "Reset all settings…", NULL);
@@ -239,6 +238,169 @@ static void system_rows(struct spage *p)
 	add_action(p, A_BTRX, "Bluetooth receiver…", NULL);
 	add_action(p, A_REBOOT, "Reboot", NULL);
 	add_action(p, A_POWEROFF, "Power off", NULL);
+}
+
+static void version_text(char *out, size_t len)
+{
+	char line[128] = "", iso[40] = "", commit[40] = "";
+	FILE *f = fopen("/etc/discfw-release", "r");
+
+	if (f) {
+		if (fgets(line, sizeof(line), f))
+			line[strcspn(line, "\n")] = 0;
+		fclose(f);
+	}
+	if (sscanf(line, "discfw %39s %39s", iso, commit) < 1) {
+		snprintf(out, len, "%s", line[0] ? line : "unknown");
+		return;
+	}
+	if (strlen(iso) >= 16 && iso[10] == 'T')
+		snprintf(out, len, "%.10s %.5s UTC%s%s", iso, iso + 11, commit[0] ? " · " : "", commit);
+	else
+		snprintf(out, len, "%s%s%s", iso, commit[0] ? " · " : "", commit);
+}
+
+static void size_text(char *out, size_t len, unsigned long long b)
+{
+	if (b < 1000ULL << 20)
+		snprintf(out, len, "%llu MB", b >> 20);
+	else if (b < 10ULL << 30)
+		snprintf(out, len, "%.1f GB", b / 1073741824.0);
+	else
+		snprintf(out, len, "%llu GB", b >> 30);
+}
+
+static bool space_text(const char *path, char *out, size_t len)
+{
+	struct statvfs vs;
+	char avail[24], total[24];
+
+	if (statvfs(path, &vs) || !vs.f_blocks)
+		return false;
+	size_text(avail, sizeof(avail), (unsigned long long)vs.f_bavail * vs.f_frsize);
+	size_text(total, sizeof(total), (unsigned long long)vs.f_blocks * vs.f_frsize);
+	snprintf(out, len, "%s free of %s", avail, total);
+	return true;
+}
+
+static bool is_mount(const char *path)
+{
+	char parent[512];
+	struct stat a, b;
+
+	snprintf(parent, sizeof(parent), "%s/..", path);
+	return !stat(path, &a) && !stat(parent, &b) && a.st_dev != b.st_dev;
+}
+
+static void wlan_ip(char *out, size_t len)
+{
+	struct ifaddrs *ifs, *i;
+
+	snprintf(out, len, "Not connected");
+	if (getifaddrs(&ifs))
+		return;
+	for (i = ifs; i; i = i->ifa_next)
+		if (i->ifa_addr && i->ifa_addr->sa_family == AF_INET && !strcmp(i->ifa_name, "wlan0")) {
+			inet_ntop(AF_INET, &((struct sockaddr_in *)i->ifa_addr)->sin_addr, out, len);
+			break;
+		}
+	freeifaddrs(ifs);
+}
+
+static void wlan_mac(char *out, size_t len)
+{
+	FILE *f = fopen("/sys/class/net/wlan0/address", "r");
+
+	out[0] = 0;
+	if (f) {
+		if (fgets(out, len, f))
+			out[strcspn(out, "\n")] = 0;
+		fclose(f);
+	}
+	for (char *c = out; *c; c++)
+		*c = toupper((unsigned char)*c);
+	if (!out[0])
+		snprintf(out, len, "—");
+}
+
+static void fetch_bt_addr(struct spage *p)
+{
+	char reply[4096], *nl;
+
+	p->bt_addr[0] = 0;
+	if (disc_request(DISCSYS_SOCK, "bt list\n", reply, sizeof(reply), 1000) < 0)
+		return;
+	if ((nl = strchr(reply, '\n')))
+		*nl = 0;
+	if (!strncmp(reply, "= adapter", 9) && kv_get_int(reply, "present", 0))
+		kv_get(reply, "address", p->bt_addr, sizeof(p->bt_addr));
+}
+
+static void about_rows(struct spage *p)
+{
+	char line[160];
+	struct sysinfo si = { 0 };
+	struct utsname u;
+	struct srow *r;
+	unsigned long long unit;
+	long d, h, m;
+
+	sysinfo(&si);
+	unit = si.mem_unit;
+	d = si.uptime / 86400;
+	h = si.uptime / 3600 % 24;
+	m = si.uptime / 60 % 60;
+
+	add_header(p, "discfw");
+	version_text(line, sizeof(line));
+	add_kv(p, "Version", line);
+	r = add_action(p, A_SOURCE, "Source code", NULL);
+	snprintf(r->sub, sizeof(r->sub), "%s", DISCFW_REPO);
+	r = add_action(p, A_LICENSE, "License", NULL);
+	snprintf(r->sub, sizeof(r->sub), "GNU GPL v3 or later");
+
+	add_header(p, "Device");
+	add_kv(p, "Model", "FiiO Snowsky Disc");
+	snprintf(line, sizeof(line), "Ingenic X2000 · %llu MB RAM", si.totalram * unit >> 20);
+	add_kv(p, "Processor", line);
+	if (uname(&u) == 0) {
+		snprintf(line, sizeof(line), "Linux %s %s", u.release, u.version);
+		add_kv(p, "Kernel", line);
+	}
+
+	add_header(p, "Network");
+	if (gethostname(line, sizeof(line)))
+		snprintf(line, sizeof(line), "—");
+	add_kv(p, "Hostname", line);
+	wlan_ip(line, sizeof(line));
+	add_kv(p, "IP address", line);
+	wlan_mac(line, sizeof(line));
+	add_kv(p, "Wi-Fi MAC", line);
+	add_kv(p, "Bluetooth address", p->bt_addr[0] ? p->bt_addr : "Bluetooth off");
+
+	add_header(p, "Status");
+	if (d)
+		snprintf(line, sizeof(line), "%ld d %ld h %02ld min", d, h, m);
+	else if (h)
+		snprintf(line, sizeof(line), "%ld h %02ld min", h, m);
+	else
+		snprintf(line, sizeof(line), "%ld min", m);
+	add_kv(p, "Uptime", line);
+	snprintf(line, sizeof(line), "%llu MB free of %llu MB", (si.freeram + si.bufferram) * unit >> 20, si.totalram * unit >> 20);
+	add_kv(p, "Memory", line);
+	if (space_text(disc_data_path("."), line, sizeof(line)))
+		add_kv(p, "Internal storage", line);
+	if (!is_mount(disc_music_root()) || !space_text(disc_music_root(), line, sizeof(line)))
+		snprintf(line, sizeof(line), "No card");
+	add_kv(p, "SD card", line);
+
+	add_header(p, "Legal");
+	r = add_action(p, A_BLOBS, "Stock firmware parts", NULL);
+	snprintf(r->sub, sizeof(r->sub), "FiiO · Ingenic · Broadcom");
+	r = add_action(p, A_OSS, "Open-source software", NULL);
+	if (p->packages > 0)
+		snprintf(r->sub, sizeof(r->sub), "%d packages", p->packages);
+	add_info(p, "Not affiliated with FiiO");
 }
 
 static void library_rows(struct spage *p)
@@ -274,6 +436,8 @@ static void build(struct spage *p)
 		battery_rows(p);
 	else if (!strcmp(p->id, "system"))
 		system_rows(p);
+	else if (!strcmp(p->id, "about"))
+		about_rows(p);
 	else if (!strcmp(p->id, "library"))
 		library_rows(p);
 	if (!strcmp(p->id, "wifi"))
@@ -320,6 +484,14 @@ static void row(void *ctx, int idx, struct vrow *r)
 	case R_INFO:
 		snprintf(r->text, sizeof(r->text), "%s", s->text);
 		r->dim = true;
+		break;
+	case R_KV:
+		snprintf(r->text, sizeof(r->text), "%s", s->text);
+		snprintf(r->sub, sizeof(r->sub), "%s", s->sub);
+		break;
+	case R_HEADER:
+		snprintf(r->text, sizeof(r->text), "%s", s->text);
+		r->header = true;
 		break;
 	case R_ACTION:
 	case R_PAGE:
@@ -476,6 +648,14 @@ static void set_time(void)
 
 static const int sleep_mins[] = { 0, 15, 30, 45, 60, 90, 120 };
 
+static const char gpl_notice[] =
+	"discfw is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License as "
+	"published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version.\n\n"
+	"It is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of "
+	"MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n\n"
+	"Full text: gnu.org/licenses/gpl-3.0\nSource: " DISCFW_REPO "\n\n"
+	"Stock parts and bundled open-source software keep their own licenses (About → Legal).";
+
 static void sleep_picked(int idx, void *ctx)
 {
 	(void)ctx;
@@ -549,6 +729,18 @@ static void click(void *ctx, int idx)
 	case A_SETTIME:
 		set_time();
 		break;
+	case A_SOURCE:
+		about_qr();
+		break;
+	case A_LICENSE:
+		ui_info("License", gpl_notice);
+		break;
+	case A_BLOBS:
+		nav_push(&scr_credits, "blobs");
+		break;
+	case A_OSS:
+		nav_push(&scr_credits, "packages");
+		break;
 	}
 }
 
@@ -604,7 +796,11 @@ static lv_obj_t *page_create(void *arg)
 	p->list = vlist_create(p->scr, &page_ops, p);
 	lv_obj_set_size(p->list, SCR_W, SCR_H - CONTENT_Y);
 	lv_obj_set_pos(p->list, 0, CONTENT_Y);
-	if (!strcmp(p->id, "battery") || !strcmp(p->id, "system"))
+	if (!strcmp(p->id, "about")) {
+		fetch_bt_addr(p);
+		p->packages = about_entries("packages");
+	}
+	if (!strcmp(p->id, "battery") || !strcmp(p->id, "about"))
 		p->timer = lv_timer_create(timer_cb, 3000, p);
 	else if (!strcmp(p->id, "library"))
 		p->timer = lv_timer_create(timer_cb, 2000, p);

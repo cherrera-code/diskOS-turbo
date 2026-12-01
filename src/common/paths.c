@@ -27,6 +27,11 @@ const char *disc_data_path(const char *name)
 	return join("DISC_DATA_DIR", "/usr/data/discfw", name);
 }
 
+const char *disc_share_path(const char *name)
+{
+	return join("DISC_SHARE_DIR", "/usr/share/discfw", name);
+}
+
 const char *disc_music_root(void)
 {
 	const char *r = getenv("DISC_MUSIC_ROOT");

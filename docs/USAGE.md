@@ -65,6 +65,8 @@ discfw reset KEY
 discfw cfg KEY            # read the file directly, without the daemon
 ```
 
+Settings → About: the build time and git commit (also in `/etc/discfw-release` and `/etc/os-release`), the source link (tap for a QR code), the license, the kernel, host name, IP, Wi-Fi MAC and Bluetooth address, uptime, free memory and storage, the FiiO parts discfw uses with their licenses, and every open-source package in the image with its version and license.
+
 ## Music and library
 
 - Put music on a microSD card (exFAT or FAT32), with a card reader or in [USB storage mode](#modes). The player mounts it read-only at `/media/sd`.

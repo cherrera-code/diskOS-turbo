@@ -35,7 +35,11 @@ define DISC_STOCK_BLOBS_INSTALL_TARGET_CMDS
 	mkdir -p $(DISC_STOCK_BLOBS_MODDIR) $(TARGET_DIR)/lib/firmware
 	cp $(@D)/rootfs/module_driver/*.ko $(@D)/rootfs/module_driver/*.sh $(DISC_STOCK_BLOBS_MODDIR)/
 	rm -f $(DISC_STOCK_BLOBS_MODDIR)/driver_default_init_script.sh
-	cp -r $(@D)/rootfs/lib/firmware/wifi_bcm $(@D)/rootfs/lib/firmware/bt_bcm $(TARGET_DIR)/lib/firmware/
+	rm -rf $(TARGET_DIR)/lib/firmware/wifi_bcm $(TARGET_DIR)/lib/firmware/bt_bcm
+	$(INSTALL) -D -m 0644 $(@D)/rootfs/lib/firmware/wifi_bcm/fw_bcm43438a1.bin $(TARGET_DIR)/lib/firmware/wifi_bcm/fw_bcm43438a1.bin
+	$(INSTALL) -D -m 0644 $(@D)/rootfs/lib/firmware/wifi_bcm/nvram_ap6212a.txt $(TARGET_DIR)/lib/firmware/wifi_bcm/nvram_ap6212a.txt
+	$(INSTALL) -D -m 0644 $(@D)/rootfs/lib/firmware/bt_bcm/BCM4343A1_001.002.009.1026.1055.hcd $(TARGET_DIR)/lib/firmware/bt_bcm/BCM4343A1_001.002.009.1026.1055.hcd
+	$(INSTALL) -D -m 0644 $(DISC_STOCK_BLOBS_PKGDIR)/blobs.tsv $(TARGET_DIR)/usr/share/discfw/blobs.tsv
 endef
 
 define DISC_STOCK_BLOBS_INSTALL_IMAGES_CMDS
