@@ -87,6 +87,7 @@ audio_output {
 	type "alsa"
 	name "BT"
 	device "disc_bt"
+	format "48000:*:2"
 	mixer_type "software"
 	enabled "no"
 }

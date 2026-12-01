@@ -339,6 +339,7 @@ static void headset_set(const char *mac, const char *name, int bat)
 		snprintf(sys.bt_dev, sizeof(sys.bt_dev), "%s", mac);
 		a2dp.tried[0] = 0;
 		a2dp.tries = 0;
+		volume_headset_changed();
 	}
 	if (!renamed && bat == sys.bt_bat && !strcmp(codec, sys.bt_codec))
 		return;

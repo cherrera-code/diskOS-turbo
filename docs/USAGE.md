@@ -130,7 +130,7 @@ Lyrics are read from the card only (no internet). Synced lyrics win over plain t
 
 ### Codecs
 
-Default is "Best available": aptX HD, then aptX, then AAC, then SBC (never LDAC or Opus). To pick another, hold the headset in Devices → Codec. The menu lists what it supports. Playback pauses for about a second while the codec changes. Each headset keeps its codec (`bt.codec.<MAC>` in `state`).
+Default is "Best available": aptX HD, then aptX, then AAC, then SBC (never LDAC or Opus). To pick another, hold the headset in Devices → Codec. The menu lists what it supports. Playback pauses for about a second while the codec changes. Each headset keeps its codec (`bt.codec.<MAC>` in `state`). The link runs at 48 kHz stereo; MPD resamples other rates, so tracks at different rates play without a gap.
 
 | Codec | Quality |
 |---|---|

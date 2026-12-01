@@ -105,6 +105,7 @@ void volume_on_mixer(int pct);
 void volume_step(int delta);
 void volume_set(int pct);
 void volume_output_changed(void);
+void volume_headset_changed(void);
 void volume_abs_sync(void);
 void volume_abs_done(int err);
 void volume_on_headset(int level);

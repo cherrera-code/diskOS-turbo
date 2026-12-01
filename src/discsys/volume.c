@@ -15,10 +15,10 @@
 
 static struct {
 	bool active, verified, failed, inflight;
-	int want;
+	int want, sent;
 	gint64 sent_at;
 	char mac[24];
-	guint restore_src;
+	guint restore_src, echo_src;
 } av = { .want = -1 };
 
 static void state_key(char *key, size_t len)
@@ -100,13 +100,22 @@ static void remember(const char *src)
 	announce(src);
 }
 
+static void echo_cancel(void)
+{
+	if (av.echo_src)
+		g_source_remove(av.echo_src);
+	av.echo_src = 0;
+}
+
 static void abs_send(int level)
 {
+	echo_cancel();
 	av.want = level;
 	if (av.inflight)
 		return;
 	av.inflight = true;
 	av.want = -1;
+	av.sent = level;
 	av.sent_at = now_ms();
 	bt_abs_set(level);
 }
@@ -143,6 +152,7 @@ static void abs_leave(bool restore)
 	av.active = false;
 	av.verified = false;
 	av.want = -1;
+	echo_cancel();
 	push_to_mpd();
 	if (restore && was_verified && !av.restore_src)
 		av.restore_src = g_timeout_add(RESTORE_MS, restore_due, NULL);
@@ -168,6 +178,15 @@ void volume_abs_sync(void)
 	}
 }
 
+static gboolean echo_due(gpointer data)
+{
+	(void)data;
+	av.echo_src = 0;
+	if (av.active && !av.verified)
+		abs_send(to_avrcp(sys.volume));
+	return G_SOURCE_REMOVE;
+}
+
 void volume_abs_done(int err)
 {
 	char msg[96];
@@ -189,6 +208,13 @@ void volume_abs_done(int err)
 		return;
 	}
 	if (av.active && !av.verified) {
+		if (av.sent != to_avrcp(sys.volume)) {
+			if (bt_abs_level() == av.sent)
+				abs_send(to_avrcp(sys.volume));
+			else
+				av.echo_src = g_timeout_add(ECHO_MS, echo_due, NULL);
+			return;
+		}
 		av.verified = true;
 		logmsg(LOG_INFO, "bluetooth: absolute volume on for %s", sys.bt_dev);
 		push_to_mpd();
@@ -197,6 +223,10 @@ void volume_abs_done(int err)
 
 void volume_on_headset(int level)
 {
+	if (av.echo_src && level == av.sent) {
+		abs_send(to_avrcp(sys.volume));
+		return;
+	}
 	if (!pinned() || av.inflight || now_ms() - av.sent_at < ECHO_MS || level == to_avrcp(sys.volume))
 		return;
 	sys.volume = from_avrcp(level);
@@ -260,6 +290,15 @@ void volume_set(int pct)
 void volume_step(int delta)
 {
 	volume_set(sys.volume + delta);
+}
+
+void volume_headset_changed(void)
+{
+	if (sys.output != OUT_BT)
+		return;
+	sys.volume = stored();
+	push_to_mpd();
+	announce(NULL);
 }
 
 void volume_output_changed(void)
