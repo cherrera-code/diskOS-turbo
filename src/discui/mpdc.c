@@ -223,6 +223,7 @@ void mpdc_refresh(void)
 		if (app.mpd.song_id != prev_id || strcmp(prev_uri, app.mpd.cur.uri)) {
 			ev |= EV_SONG;
 			cover_request(app.mpd.cur.uri);
+			lyrics_request(&app.mpd.cur);
 		}
 	}
 	if (app.mpd.cur.duration_ms && !app.mpd.total_ms)

@@ -25,6 +25,7 @@ enum app_ev {
 	EV_VOLUME = 1 << 12,
 	EV_COVER = 1 << 13,
 	EV_EQ = 1 << 14,
+	EV_LYRICS = 1 << 15,
 };
 
 struct song {

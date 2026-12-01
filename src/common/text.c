@@ -240,3 +240,120 @@ int year_of(const char *date)
 	}
 	return y;
 }
+
+bool utf8_valid(const char *s, size_t n, bool allow_cut)
+{
+	const unsigned char *p = (const unsigned char *)s;
+	size_t i = 0;
+
+	while (i < n) {
+		unsigned char c = p[i];
+		uint32_t cp, min;
+		int k;
+
+		if (c < 0x80) {
+			i++;
+			continue;
+		}
+		if (c >= 0xc2 && c <= 0xdf)
+			k = 1, cp = c & 0x1f, min = 0x80;
+		else if (c >= 0xe0 && c <= 0xef)
+			k = 2, cp = c & 0x0f, min = 0x800;
+		else if (c >= 0xf0 && c <= 0xf4)
+			k = 3, cp = c & 0x07, min = 0x10000;
+		else
+			return false;
+		for (int j = 1; j <= k; j++) {
+			if (i + j >= n)
+				return allow_cut;
+			if ((p[i + j] & 0xc0) != 0x80)
+				return false;
+			cp = cp << 6 | (p[i + j] & 0x3f);
+		}
+		if (cp < min || cp > 0x10ffff || (cp >= 0xd800 && cp <= 0xdfff))
+			return false;
+		i += k + 1;
+	}
+	return true;
+}
+
+static const char latin1_base[] = "aaaaaaaceeeeiiiidnooooo ouuuuytsaaaaaaaceeeeiiiidnooooo ouuuuyty";
+static const char latin_a_base[] = "aaaaaaccccccccddddeeeeeeeeeegggggggghhhhiiiiiiiiiiiijjkkklllllll"
+				   "lllnnnnnnnnnoooooooorrrrrrssssssssttttttuuuuuuuuuuuuwwyyyzzzzzzs";
+
+static uint32_t fold_cp(uint32_t cp)
+{
+	cp = uc_lower(cp);
+	if (cp >= 0xc0 && cp <= 0xff)
+		return (unsigned char)latin1_base[cp - 0xc0];
+	if (cp >= 0x100 && cp <= 0x17f)
+		return (unsigned char)latin_a_base[cp - 0x100];
+	switch (cp) {
+	case 0x0451:
+		return 0x0435;
+	case 0x0439:
+		return 0x0438;
+	case 0x0457:
+		return 0x0456;
+	case 0x045e:
+		return 0x0443;
+	case 0x03ac:
+		return 0x03b1;
+	case 0x03ad:
+		return 0x03b5;
+	case 0x03ae:
+		return 0x03b7;
+	case 0x03af:
+		return 0x03b9;
+	case 0x03cc:
+		return 0x03bf;
+	case 0x03cd:
+		return 0x03c5;
+	case 0x03ce:
+		return 0x03c9;
+	case 0x03c2:
+		return 0x03c3;
+	}
+	return cp;
+}
+
+size_t fold_key(char *out, size_t len, const char *s)
+{
+	size_t o = 0;
+	uint32_t cp;
+
+	if (!len)
+		return 0;
+	while ((cp = utf8_next(&s))) {
+		cp = fold_cp(cp);
+		if (cp == ' ' || !((cp < 0x80 && is_digit(cp)) || uc_is_letter(cp)))
+			continue;
+		if (o + 4 >= len)
+			break;
+		o += utf8_put(out + o, cp);
+	}
+	out[o] = 0;
+	return o;
+}
+
+const char *skip_track_no(const char *s)
+{
+	const char *p = s;
+	int d = 0;
+
+	while (*p == ' ')
+		p++;
+	if (is_digit(p[0]) && p[1] == '-' && is_digit(p[2]) && is_digit(p[3]))
+		p += 4;
+	else {
+		while (is_digit(*p) && d < 4)
+			p++, d++;
+		if (!d || d > 3 || is_digit(*p))
+			return s;
+	}
+	if (!*p || !strchr(" .-_)]", *p))
+		return s;
+	while (*p && strchr(" .-_)]", *p))
+		p++;
+	return *p ? p : s;
+}

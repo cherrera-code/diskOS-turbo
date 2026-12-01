@@ -11,10 +11,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
 
 #define FONT_PATH "/usr/share/fonts/dejavu/DejaVuSans.ttf"
+#define CJK_FONT_PATH "/usr/share/fonts/droid/DroidSansFallbackFull.ttf"
 #define MAX_WATCH 32
 #define DARK_TICK_MS 2000
 
@@ -105,6 +108,7 @@ static void on_wake(int fd, short revents, void *ctx)
 	while (read(fd, buf, sizeof(buf)) > 0)
 		;
 	cover_poll();
+	lyrics_poll();
 }
 
 static void owner_deleted(lv_event_t *e)
@@ -149,19 +153,41 @@ static void second_timer(lv_timer_t *t)
 	app_notify(EV_SECOND);
 }
 
-static void *font_data;
-static size_t font_size;
+struct ttf_file {
+	const void *data;
+	size_t size;
+};
+
+static struct ttf_file map_font(const char *path)
+{
+	struct ttf_file t = { NULL, 0 };
+	struct stat st;
+	void *p;
+	int fd = open(path, O_RDONLY | O_CLOEXEC);
+
+	if (fd < 0)
+		return t;
+	if (!fstat(fd, &st) && st.st_size > 0 && (p = mmap(NULL, st.st_size, PROT_READ, MAP_PRIVATE, fd, 0)) != MAP_FAILED) {
+		t.data = p;
+		t.size = st.st_size;
+	}
+	close(fd);
+	return t;
+}
+
+static struct ttf_file main_font, cjk_font;
 
 static const lv_font_t *ttf(int px, const lv_font_t *fallback)
 {
-	lv_font_t *f;
+	lv_font_t *f, *cjk = NULL;
 
-	if (!font_data)
-		return fallback;
-	f = lv_tiny_ttf_create_data(font_data, font_size, px);
-	if (!f)
-		return fallback;
-	f->fallback = fallback;
+	if (cjk_font.data && (cjk = lv_tiny_ttf_create_data(cjk_font.data, cjk_font.size, px)))
+		cjk->fallback = fallback;
+	if (!main_font.data)
+		return cjk ? cjk : fallback;
+	if (!(f = lv_tiny_ttf_create_data(main_font.data, main_font.size, px)))
+		return cjk ? cjk : fallback;
+	f->fallback = cjk ? cjk : fallback;
 	return f;
 }
 
@@ -169,20 +195,13 @@ void fonts_init(void)
 {
 	static const int sizes[3][4] = { { 15, 17, 20, 20 }, { 16, 19, 23, 22 }, { 18, 22, 26, 24 } };
 	const char *path = getenv("DISCUI_FONT") ? getenv("DISCUI_FONT") : FONT_PATH;
+	const char *cjk = getenv("DISCUI_CJK_FONT") ? getenv("DISCUI_CJK_FONT") : CJK_FONT_PATH;
 	int sel = set_get_enum("ui.font");
-	FILE *f;
 
-	if (!font_data && (f = fopen(path, "rb"))) {
-		fseek(f, 0, SEEK_END);
-		font_size = ftell(f);
-		rewind(f);
-		font_data = malloc(font_size);
-		if (!font_data || fread(font_data, 1, font_size, f) != font_size) {
-			free(font_data);
-			font_data = NULL;
-		}
-		fclose(f);
-	}
+	if (!main_font.data)
+		main_font = map_font(path);
+	if (!cjk_font.data && *cjk)
+		cjk_font = map_font(cjk);
 	if (sel < 0 || sel > 2)
 		sel = 1;
 	app.font.s = ttf(sizes[sel][0], &lv_font_montserrat_16);
@@ -264,6 +283,7 @@ int main(int argc, char **argv)
 	input_set_back_handler(nav_back);
 	state_load();
 	cover_init();
+	lyrics_init();
 	through_init();
 	mpdc_init();
 	sysc_init();

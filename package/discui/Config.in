@@ -7,6 +7,8 @@ config BR2_PACKAGE_DISCUI
 	select BR2_PACKAGE_JPEG
 	select BR2_PACKAGE_LIBPNG
 	select BR2_PACKAGE_ZLIB
+	select BR2_PACKAGE_LIBICONV if !BR2_ENABLE_LOCALE
+	select BR2_PACKAGE_FONT_DROID_FALLBACK
 	help
 	  Player UI (LVGL, MPD client): folders, playlists, library,
 	  now playing, settings, lock screen.

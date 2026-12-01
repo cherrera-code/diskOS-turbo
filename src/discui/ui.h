@@ -97,6 +97,19 @@ const lv_image_dsc_t *cover_placeholder(void);
 const lv_image_dsc_t *vinyl_disc(void);
 const lv_image_dsc_t *vinyl_label(void);
 
+struct lyr_found;
+void lyrics_init(void);
+void lyrics_poll(void);
+void lyrics_request(const struct song *s);
+void lyrics_invalidate(void);
+const struct lyr_found *lyrics_current(void);
+bool lyrics_pending(void);
+int lyrics_lookup_ms(void);
+void coverview_open(int page);
+int coverview_page(void);
+int coverview_line(void);
+lv_obj_t *ui_modal(void (*closed)(void *ctx), void *ctx);
+
 extern const struct screen_ops scr_home, scr_folders, scr_np, scr_queue, scr_playlists, scr_playlist, scr_library,
 	scr_settings, scr_settings_page, scr_wifi, scr_bt, scr_mode, scr_eq, scr_eq_presets, scr_eq_edit, scr_eq_param,
 	scr_eq_filter;

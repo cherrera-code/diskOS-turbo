@@ -3,6 +3,7 @@
 
 #include <disc/conn.h>
 #include <disc/kv.h>
+#include <disc/lyrics.h>
 #include <math.h>
 #include <poll.h>
 #include <stdio.h>
@@ -85,6 +86,16 @@ static void reply_state(struct lconn *c)
 	kv_int(&b, "elapsed", mpd_elapsed_now());
 	kv_int(&b, "vol", app.sys.volume);
 	kv_int(&b, "cover", cover_current() != NULL);
+	{
+		const struct lyr_found *l = lyrics_current();
+		kv_int(&b, "lyrics", l ? l->l.n : lyrics_pending() ? -2 : -1);
+		kv_int(&b, "synced", l && l->l.synced);
+		kv_str(&b, "lyrsrc", l ? l->src : "");
+		kv_str(&b, "lyrcs", l ? l->cs : "");
+		kv_int(&b, "cvpage", coverview_page());
+		kv_int(&b, "lyrline", coverview_line());
+		kv_int(&b, "lyrms", lyrics_lookup_ms());
+	}
 	kv_end(&b);
 	lc_puts(c, b.s);
 	kv_free(&b);
@@ -131,6 +142,24 @@ static void handle(struct lconn *c, char *line)
 	}
 	if (!strcmp(cmd, "state")) {
 		reply_state(c);
+		return;
+	}
+	if (!strcmp(cmd, "lyrics")) {
+		const struct lyr_found *l = lyrics_current();
+		char out[600];
+		if (l) {
+			snprintf(out, sizeof(out), "= %s\t%s\t%s\t%d\t%s\n", l->src, l->cs, l->l.synced ? "synced" : "plain",
+				 l->l.n, l->file);
+			lc_puts(c, out);
+			for (int i = 0; i < l->l.n && i < 400; i++) {
+				snprintf(out, sizeof(out), "= %u\t%.200s\n", l->l.v[i].ms, l->l.v[i].text);
+				for (char *p = out + 2; *p && p[1]; p++)
+					if (*p == '\n')
+						*p = '|';
+				lc_puts(c, out);
+			}
+		}
+		lc_puts(c, l ? "ok\n" : lyrics_pending() ? "ok pending\n" : "ok none\n");
 		return;
 	}
 	if (!strcmp(cmd, "dump")) {

@@ -1,5 +1,7 @@
 config BR2_PACKAGE_LIBDISC
 	bool "libdisc"
+	select BR2_PACKAGE_LIBICONV if !BR2_ENABLE_LOCALE
 	help
 	  Shared discfw code: settings store and schema, line protocol,
-	  key=value encoding, natural sort.
+	  key=value encoding, natural sort, lyrics lookup, tag reading,
+	  charset detection.

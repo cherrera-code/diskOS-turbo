@@ -10,6 +10,7 @@ The UI, buttons, settings, network, Bluetooth and command-line tools. "On the pl
 - **Lock screen:** shows when the screen wakes (`lock.*` settings). Swipe up to unlock.
 - **Long names** scroll by themselves (`ui.marquee`: all, only the playing item, off). Hold a row and drag sideways to scroll its name by hand.
 - **Now playing:** hold the cover and turn it to seek (one turn = 1 minute). Cover style (`ui.cover_mode`): none, static, rotating or vinyl. ≡ opens the menu.
+- **Cover and lyrics:** tap the cover to see it full screen. If the song has [lyrics](#lyrics), swipe left for them (or tap the dots); the view remembers the last page. Synced lyrics follow playback; drag to read ahead (following resumes after 4 s) and hold a line to jump there. Tap or swipe back to close. "Lyrics" in the ≡ menu opens the lyrics page directly; "Song info" shows where they came from.
 - **Screen rotation:** `ui.rotation` turns the picture and touch by 0°, 90°, 180° or 270°, like stock. The boot logo and the buttons do not turn.
 - **Accent color:** `ui.accent` (teal, cyan, blue, purple, pink, red, orange, amber, green). Changing it or `ui.font` restarts the UI.
 - If the UI crashes twice in 10 s, it starts in safe mode.
@@ -80,6 +81,17 @@ These settings are shown but **do nothing yet**: `time.ntp`, `audio.pause_bt_los
 - Sheets that are not UTF-8 are read with `lib.cue_charset` ("Auto" picks Western or Cyrillic).
 - Common sheet errors are handled: wrong extension or letter case in FILE (`x.wav` for `x.flac`), renamed files, Windows paths, quotes in titles, "gaps appended" sheets.
 - Embedded sheets in files that were already in the library show after one `discfw library rescan`.
+
+### Lyrics
+
+Lyrics are read from the card only (no internet). Synced lyrics win over plain text; within each, a file next to the song wins over tags.
+
+- **Files:** `.lrc`, `.txt`, `.rtf`, `.htm`. Named like the song file (`01 - Song.lrc`) or after the title (`Song.txt`, `03. Song.rtf`, `Artist - Song.lrc`, `Song - Album.txt`), in the song's folder, in a `Lyrics`, `Text`, `LRC` or `Тексты` subfolder (also one level deeper, e.g. `Scans/Lyrics`), or in a parallel tree (`Album/Sound/CD1/03-Song.mp3` ↔ `Album/Text/CD1/03-Song.rtf`; `Songs/trck0107.mp3` ↔ `Text/Book0107.rtf`). Also `<card>/Lyrics/Artist - Song.lrc` and `<card>/Lyrics/Artist/Song.lrc`.
+- **Album documents:** a file with all songs (`Lyrics.txt`, `BAND LYRICS - Album.txt`, `Тексты.txt`, `lyrics.htm`, or a file named like the album) is cut at the song's heading (`3. Song` or the title on its own line).
+- **Tags:** ID3v2.2–2.4 (`USLT`, synced `SYLT`, `TXXX` LYRICS/UNSYNCEDLYRICS), Vorbis comments in FLAC, Ogg, Opus (`LYRICS`, `UNSYNCEDLYRICS`), MP4 `©lyr`, APEv2 `Lyrics`, Lyrics3, WMA `WM/Lyrics`, Matroska `LYRICS`, ID3 in WAV and AIFF. CUE images: per-track `CUE_TRACKnn_LYRICS`, or the image's own synced lyrics cut to the track.
+- **LRC:** `[mm:ss.xx]` stamps (several per line, `[offset:]`, word stamps), lines with the same stamp shown together (translations). Credits and "pure music" placeholders are dropped.
+- **Encodings:** UTF-8/16/32 with or without BOM, and legacy code pages detected from the text: Windows Cyrillic, KOI8-R/U, DOS 866, ISO-8859-5, Western (Windows, DOS 850), Central European, Greek, Turkish, Baltic, Shift-JIS/EUC-JP, GBK/GB18030, Big5, Korean. RTF and HTML files use their declared code pages. If a file comes out garbled, set `lyrics.charset` (Settings → Library → Lyrics encoding); it also offers Mac, DOS 437, Hebrew and Arabic.
+- Chinese, Japanese and Korean use the Droid Sans Fallback font; Arabic and Hebrew are shaped and shown right to left.
 
 ## Wi-Fi
 

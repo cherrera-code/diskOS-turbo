@@ -92,6 +92,13 @@ const struct set_def set_defs[] = {
 	  "CP1253=Greek|CP1254=Turkish|CP1257=Baltic|GBK=Chinese (simplified)|BIG5=Chinese (traditional)|CP932=Japanese|"
 	  "CP949=Korean",
 	  "library", "CUE sheet encoding"),
+	E("lyrics.charset", "auto",
+	  "auto=Auto|CP1251=Cyrillic (Windows)|KOI8-R=Cyrillic (KOI8-R)|KOI8-U=Ukrainian (KOI8-U)|CP866=Cyrillic (DOS)|"
+	  "ISO-8859-5=Cyrillic (ISO)|MACCYRILLIC=Cyrillic (Mac)|CP1252=Western|CP850=Western (DOS)|CP437=US (DOS)|"
+	  "MACINTOSH=Western (Mac)|CP1250=Central European|ISO-8859-2=Central European (ISO)|CP1253=Greek|"
+	  "CP1254=Turkish|CP1257=Baltic|CP1255=Hebrew|GB18030=Chinese (simplified)|CP950=Chinese (traditional)|"
+	  "CP932=Japanese (Shift-JIS)|EUC-JP=Japanese (EUC)|CP949=Korean",
+	  "library", "Lyrics encoding"),
 
 	E("power.battery", "balanced", PROFILES, "power", "Profile on battery"),
 	E("power.charger", "performance", PROFILES, "power", "Profile on charger"),

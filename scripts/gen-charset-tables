@@ -1,0 +1,30 @@
+#!/usr/bin/env -S python3 -I
+# Writes src/common/charset_tab.c: bytes 0x80-0xFF of each single-byte charset as Unicode (0 = undefined).
+import codecs
+import os
+
+TABS = [("CP1251", "cp1251"), ("KOI8-R", "koi8_r"), ("KOI8-U", "koi8_u"), ("CP866", "cp866"),
+        ("ISO-8859-5", "iso8859_5"), ("MACCYRILLIC", "mac_cyrillic"), ("CP1252", "cp1252"), ("CP850", "cp850"),
+        ("MACINTOSH", "mac_roman"), ("CP1250", "cp1250"), ("ISO-8859-2", "iso8859_2"), ("CP1253", "cp1253"),
+        ("ISO-8859-7", "iso8859_7"), ("CP1254", "cp1254"), ("CP1257", "cp1257"), ("CP437", "cp437"),
+        ("CP1125", "cp1125"), ("ISO-8859-1", "latin_1"), ("ISO-8859-15", "iso8859_15"),
+        ("ISO-8859-16", "iso8859_16"), ("CP1255", "cp1255"), ("CP1256", "cp1256"), ("CP874", "cp874"),
+        ("CP1258", "cp1258")]
+
+out = ["#include \"charset_tab.h\"", "", "const struct cs_sb cs_sb_tabs[] = {"]
+for name, codec in TABS:
+    vals = []
+    for b in range(0x80, 0x100):
+        try:
+            s = bytes([b]).decode(codec)
+            vals.append(ord(s) if len(s) == 1 else 0)
+        except UnicodeDecodeError:
+            vals.append(0)
+    rows = [", ".join("0x%04x" % v for v in vals[i:i + 8]) for i in range(0, 128, 8)]
+    out.append("\t{ \"%s\", {" % name)
+    out += ["\t\t%s," % r for r in rows]
+    out.append("\t} },")
+out += ["};", "", "const int cs_sb_count = %d;" % len(TABS), ""]
+path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "src", "common", "charset_tab.c")
+with open(path, "w") as f:
+    f.write("\n".join(out))

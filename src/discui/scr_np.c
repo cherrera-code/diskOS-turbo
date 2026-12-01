@@ -1,6 +1,7 @@
 #include "mpdc.h"
 #include "ui.h"
 
+#include <disc/lyrics.h>
 #include <disc/settings.h>
 #include <math.h>
 #include <stdio.h>
@@ -15,7 +16,7 @@
 #define SCRUB_MS_PER_TURN 60000
 
 struct np {
-	lv_obj_t *scr, *ring, *time, *fmt, *box, *img, *disc, *title, *artist, *play_lbl, *seek_lbl, *full;
+	lv_obj_t *scr, *ring, *time, *fmt, *box, *img, *disc, *title, *artist, *play_lbl, *seek_lbl;
 	lv_timer_t *anim;
 	int angle, mode;
 	bool scrub;
@@ -68,7 +69,7 @@ static bool animate(struct np *n)
 
 	snprintf(key, sizeof(key), "power.%s.anim", app.sys.profile[0] ? app.sys.profile : "balanced");
 	return !n->scrub && (n->mode == CM_ROTATING || n->mode == CM_VINYL) && app.mpd.state == PS_PLAY && app.sys.screen_on &&
-	       lv_screen_active() == n->scr && set_get_bool(key);
+	       lv_screen_active() == n->scr && !ui_modal_active() && set_get_bool(key);
 }
 
 static void anim_cb(lv_timer_t *t)
@@ -260,32 +261,11 @@ static void scrub(lv_event_t *e)
 	}
 }
 
-static void full_close(lv_event_t *e)
-{
-	struct np *n = lv_event_get_user_data(e);
-
-	lv_obj_delete(n->full);
-	n->full = NULL;
-}
-
 static void cover_click(lv_event_t *e)
 {
-	struct np *n = lv_event_get_user_data(e);
-	const lv_image_dsc_t *c = cover_current();
-	lv_obj_t *img;
-
-	if (!c || n->full)
-		return;
-	n->full = lv_obj_create(n->scr);
-	lv_obj_remove_style_all(n->full);
-	lv_obj_set_size(n->full, SCR_W, SCR_H);
-	lv_obj_set_style_bg_color(n->full, lv_color_black(), 0);
-	lv_obj_set_style_bg_opa(n->full, LV_OPA_COVER, 0);
-	img = lv_image_create(n->full);
-	lv_image_set_src(img, c);
-	lv_obj_center(img);
-	lv_obj_set_clickable(img, false);
-	lv_obj_add_event_cb(n->full, full_close, LV_EVENT_CLICKED, n);
+	(void)e;
+	if (cover_current() || lyrics_current() || lyrics_pending())
+		coverview_open(-1);
 }
 
 static const char *const orders[] = { "seq", "random", "noloop", "single", "once" };
@@ -317,14 +297,20 @@ static void sleep_picked(int idx, void *ctx)
 static void song_info(void)
 {
 	const struct song *s = &app.mpd.cur;
-	char buf[2600], d[16];
+	const struct lyr_found *l = lyrics_current();
+	char buf[3200], d[16], lyr[400];
 
+	if (l)
+		snprintf(lyr, sizeof(lyr), "%s, %s, %s, %d lines%s%s", l->l.synced ? "synced" : "plain", l->src, l->cs,
+			 l->l.n, l->file[0] ? "\n" : "", l->file);
+	else
+		snprintf(lyr, sizeof(lyr), "%s", lyrics_pending() ? "looking…" : "none");
 	snprintf(buf, sizeof(buf),
 		 "Title: %s\nArtist: %s\nAlbum: %s\nAlbum artist: %s\nDate: %s\nGenre: %s\nTrack: %s  Disc: %s\n"
-		 "Length: %s\nFormat: %u Hz, %u bit, %u ch\nBitrate: %u kbps\nOutput: %s\n\n%s",
+		 "Length: %s\nFormat: %u Hz, %u bit, %u ch\nBitrate: %u kbps\nOutput: %s\nLyrics: %s\n\n%s",
 		 s->title, s->artist, s->album, s->albumartist, s->date, s->genre, s->track, s->disc,
 		 fmt_time(d, sizeof(d), total_ms()), app.mpd.rate, app.mpd.bits, app.mpd.channels, app.mpd.kbps,
-		 app.sys.out_bt ? "Bluetooth" : "DAC", s->uri);
+		 app.sys.out_bt ? "Bluetooth" : "DAC", lyr, s->uri);
 	ui_info("Song info", buf);
 }
 
@@ -362,12 +348,18 @@ static void menu_picked(int idx, void *ctx)
 		folders_open_uri(app.mpd.cur.uri);
 		break;
 	case 4:
-		song_info();
+		if (lyrics_current() || lyrics_pending())
+			coverview_open(1);
+		else
+			ui_toast("No lyrics for this song");
 		break;
 	case 5:
-		ui_pick("Cover", cover_labels, 4, set_get_enum("ui.cover_mode"), cover_picked, NULL);
+		song_info();
 		break;
 	case 6:
+		ui_pick("Cover", cover_labels, 4, set_get_enum("ui.cover_mode"), cover_picked, NULL);
+		break;
+	case 7:
 		ui_pick("Sleep timer", sleep_labels, 7, -1, sleep_picked, NULL);
 		break;
 	}
@@ -375,10 +367,10 @@ static void menu_picked(int idx, void *ctx)
 
 static void open_menu(lv_event_t *e)
 {
-	static const char *const items[] = { "Play order", "Queue", "Add to playlist…", "Go to folder", "Song info", "Cover style",
-					     "Sleep timer" };
+	static const char *const items[] = { "Play order", "Queue", "Add to playlist…", "Go to folder", "Lyrics", "Song info",
+					     "Cover style", "Sleep timer" };
 	(void)e;
-	ui_menu("Now playing", items, 7, menu_picked, NULL);
+	ui_menu("Now playing", items, 8, menu_picked, NULL);
 }
 
 static void open_queue(lv_event_t *e)

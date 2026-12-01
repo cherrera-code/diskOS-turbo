@@ -153,6 +153,8 @@ Environment: `DISC_RUN_DIR` (sockets, default `/run`), `DISC_DATA_DIR` (settings
 
 `scripts/host-foldertest` tests folder playback end to end. It makes a small music tree, runs a PC MPD (null output) and the headless UI, taps and uses menus, and checks the queue: start track, rejected files, play through folders, end of card, recursive order, shuffle, CUE sheets, and the Library Songs, Hi-res and Recently added menus. Also needs mpd, mpc, socat and ffmpeg. Run it after any change to folder or library playback.
 
+`scripts/host-lyricstest [SHOT_DIR]` tests lyrics end to end the same way: generated files carry lyrics in every tag format (ID3 USLT/SYLT/TXXX, Vorbis, Opus, MP4, ASF, Matroska, APE, Lyrics3, WAV/AIFF chunks) and sidecars in legacy encodings (KOI8-R, CP866, CP1251, UTF-16, GBK, Shift-JIS, RTF and HTML documents, a CUE image), then it taps, swipes and holds in the cover/lyrics overlay. Also needs python3-mutagen. `--fixtures DIR` only writes the files (small ones, for the player). `make -C src/common test/lyricsdump` builds a host tool that runs the lookup on files or on `path\ttitle\tartist\talbumartist\ttrack\talbum` lines from stdin and prints the source, encoding and time per file.
+
 Needs: a C compiler with ASan/UBSan, make, cmake, ninja, pkg-config, rsync, and the development packages of glib-2.0 (with gio-unix), libmpdclient, libpng, libjpeg and zlib. `make br-lvgl-source` fetches the LVGL source if it is missing.
 
 ## Tests on the player
@@ -169,6 +171,7 @@ Installed in `/usr/libexec/discfw-test/` (source in `scripts/device/`). Run them
 | `loadtest.sh FILE` | playback under CPU, SD and memory load |
 | `radiotest.sh` | Wi-Fi and Bluetooth bring-up, as stock does it |
 | `uitest.sh [DIR]` | discsys + discui + MPD through their sockets (plays DIR, then pauses) |
+| `lyricstest.sh LIST [OUT]` | plays each URI in LIST and prints the lyrics discui found: lines, synced, source, encoding, lookup ms (changes the queue) |
 | `hwprobe.sh` | read-only hardware overview |
 | `msctest.sh` | USB mass storage next to the serial port, from a RAM disk; run it detached, it reverts by itself |
 

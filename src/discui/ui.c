@@ -296,6 +296,23 @@ static struct modal *modal_new(const char *title)
 	return m;
 }
 
+static void custom_closed(struct modal *m, int result)
+{
+	(void)result;
+	if (m->cb)
+		((void (*)(void *))m->cb)(m->ctx);
+}
+
+lv_obj_t *ui_modal(void (*closed)(void *ctx), void *ctx)
+{
+	struct modal *m = modal_new(NULL);
+
+	m->cb = (void *)closed;
+	m->ctx = ctx;
+	m->on_close = custom_closed;
+	return m->root;
+}
+
 static void menu_closed(struct modal *m, int result)
 {
 	if (result >= 0 && m->cb)

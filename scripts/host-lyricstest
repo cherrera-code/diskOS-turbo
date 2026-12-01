@@ -1,0 +1,289 @@
+#!/bin/sh
+# Lyrics regression test on the host: a real MPD (null output) and the headless discui, driven through its debug
+# socket. Covers embedded tags in every container, sidecars and documents in legacy encodings, CUE images, and the
+# cover/lyrics overlay (tap, swipe, follow, hold-to-seek, back, shade). Needs mpd, mpc, socat, ffmpeg, python3-mutagen.
+# Usage: scripts/host-lyricstest [SHOT_DIR] | --fixtures DIR (only write the test files, e.g. for the player)
+set -e
+TOP=$(cd "$(dirname "$0")/.." && pwd)
+UI=$TOP/output/host-discfw/src/discui/discui
+FIXTURES=
+[ "${1:-}" = --fixtures ] && FIXTURES=${2:?usage: host-lyricstest --fixtures DIR}
+[ -n "$FIXTURES" ] || [ -x "$UI" ] || "$TOP/scripts/host-build" discui >/dev/null
+SHOTS=${1:-}
+W=$(mktemp -d)
+R=$(mktemp -d -p "${XDG_RUNTIME_DIR:-/tmp}" dlt.XXXX)
+M=${FIXTURES:-$W/music}
+pass=0
+fail=0
+uipid=
+
+cleanup() {
+	[ -n "$uipid" ] && kill "$uipid" 2>/dev/null
+	mpd --kill "$W/mpd.conf" 2>/dev/null || true
+	[ -n "$KEEP" ] && cp "$W/discui.log" "$W/mpd.log" "$KEEP/" 2>/dev/null
+	if [ "$fail" != 0 ]; then
+		tail -20 "$W/discui.log"
+		tail -5 "$W/mpd.log"
+	fi
+	rm -rf "$W" "$R"
+}
+trap cleanup EXIT INT TERM
+
+m() { mpc -q -h "$R/mpd.sock" "$@"; }
+ui() { printf '%s\n' "$*" | socat -t3 - "UNIX-CONNECT:$R/discui.sock"; }
+uic() { ui "$@" > /dev/null; sleep "${PAUSE:-0.5}"; }
+st() { ui state | tr ' ' '\n' | sed -n "s/^$1=//p"; }
+check() {
+	if [ "$2" = "$3" ]; then
+		pass=$((pass + 1))
+		echo "PASS $1"
+	else
+		fail=$((fail + 1))
+		echo "FAIL $1"
+		echo "  got:  $2"
+		echo "  want: $3"
+	fi
+}
+shot() { [ -n "$SHOTS" ] && ui shot "$SHOTS/$1.png" > /dev/null; true; }
+
+tone() {
+	f=$1
+	d=$2
+	shift 2
+	mkdir -p "$(dirname "$M/$f")"
+	if [ -n "$FIXTURES" ]; then
+		ffmpeg -nostdin -loglevel error -f lavfi -i "sine=frequency=440:duration=$d" -ac 1 -ar 24000 "$@" "$M/$f"
+	else
+		ffmpeg -nostdin -loglevel error -f lavfi -i "sine=frequency=440:duration=$d" -ac 2 "$@" "$M/$f"
+	fi
+}
+
+tone A/01.mp3 20 -c:a libmp3lame
+tone A/02.mp3 30 -c:a libmp3lame
+tone A/03.mp3 30 -c:a libmp3lame
+tone A/04.mp3 20 -c:a libmp3lame
+tone A/05.mp3 20 -c:a libmp3lame
+tone A/06.mp3 20 -c:a libmp3lame
+tone A/07.mp3 20 -c:a libmp3lame
+tone B/01.flac 20 -c:a flac
+tone B/02.ogg 20 -c:a libvorbis
+tone B/03.opus 20 -c:a libopus
+tone B/04.m4a 20 -c:a aac
+tone B/05.wma 20 -c:a wmav2
+tone B/06.mka 20 -c:a flac -metadata LYRICS="Matroska line one
+Matroska line two" -metadata title="Mka Song"
+tone B/07.wav 20 -c:a pcm_s16le
+tone B/08.aiff 20 -c:a pcm_s16be
+tone S/01.mp3 20 -c:a libmp3lame
+tone S/02.mp3 20 -c:a libmp3lame
+tone S/03.mp3 20 -c:a libmp3lame
+tone S/04.mp3 20 -c:a libmp3lame
+tone S/05.mp3 20 -c:a libmp3lame
+tone S/06.mp3 20 -c:a libmp3lame
+tone "X/Sound/01-Old Song.mp3" 20 -c:a libmp3lame -metadata title="Old Song"
+tone "Y/01 - First.mp3" 20 -c:a libmp3lame -metadata title="First" -metadata track=1
+tone "Y/02 - Second.mp3" 20 -c:a libmp3lame -metadata title="Second" -metadata track=2
+tone C/album.flac 30 -c:a flac
+ffmpeg -nostdin -loglevel error -f lavfi -i "testsrc=size=400x400" -frames:v 1 "$M/A/folder.jpg"
+tone Z/01.flac 20 -c:a flac -metadata title="Silent"
+
+python3 -I - "$M" <<'PY'
+import sys, os
+from mutagen.id3 import ID3, USLT, SYLT, TXXX, TIT2, Encoding
+from mutagen.flac import FLAC
+from mutagen.oggvorbis import OggVorbis
+from mutagen.oggopus import OggOpus
+from mutagen.mp4 import MP4
+from mutagen.asf import ASF
+from mutagen.apev2 import APEv2
+from mutagen.wave import WAVE
+from mutagen.aiff import AIFF
+M = sys.argv[1]
+P = lambda p: os.path.join(M, p)
+
+def id3(path, title, *frames, v2=3):
+    t = ID3()
+    t.add(TIT2(encoding=Encoding.UTF16, text=title))
+    for f in frames:
+        t.add(f)
+    t.save(P(path), v2_version=v2)
+
+id3("A/01.mp3", "Embedded Utf16", USLT(encoding=Encoding.UTF16, lang="eng", desc="", text="Utf16 line one\nUtf16 line two"))
+id3("A/02.mp3", "Synced Tag", SYLT(encoding=Encoding.UTF16, lang="eng", format=2, type=1, desc="",
+    text=[("First timed", 1000), ("Second timed", 6000), ("Third timed", 12000), ("Fourth timed", 18000)]))
+id3("A/03.mp3", "Sidecar Lrc")
+cyr = "Первая строка\nВторая строка песни"
+id3("A/04.mp3", "Latin One Frame", USLT(encoding=Encoding.LATIN1, lang="eng", desc="", text=cyr.encode("cp1251").decode("latin-1")))
+id3("A/05.mp3", "Itunes Plain", USLT(encoding=Encoding.UTF8, lang="eng", desc="", text="Version four\nsecond line"), v2=4)
+id3("A/06.mp3", "Txxx Lyrics", TXXX(encoding=Encoding.UTF8, desc="UNSYNCEDLYRICS", text="Txxx line one\nTxxx line two"))
+id3("A/07.mp3", "Ape And Lyrics3")
+ape = APEv2()
+ape["Lyrics"] = "Ape line one\nApe line two"
+ape.save(P("A/07.mp3"))
+
+f = FLAC(P("B/01.flac")); f["TITLE"] = "Flac Song"; f["LYRICS"] = "Flac line one\nFlac line two"; f.save()
+f = OggVorbis(P("B/02.ogg")); f["TITLE"] = "Ogg Song"; f["UNSYNCEDLYRICS"] = "Ogg line one\nOgg line two"; f.save()
+f = OggOpus(P("B/03.opus")); f["TITLE"] = "Opus Song"; f["LYRICS"] = "[00:01.00]Opus timed one\n[00:05.00]Opus timed two"; f.save()
+f = MP4(P("B/04.m4a")); f["\xa9nam"] = "Mp4 Song"; f["\xa9lyr"] = "Mp4 line one\rMp4 line two"; f.save()
+f = ASF(P("B/05.wma")); f["Title"] = "Wma Song"; f["WM/Lyrics"] = "Wma line one\nWma line two"; f.save()
+f = WAVE(P("B/07.wav")); f.add_tags(); f.tags.add(TIT2(encoding=3, text="Wave Song")); f.tags.add(USLT(encoding=3, lang="eng", desc="", text="Wave line one\nWave line two")); f.save()
+f = AIFF(P("B/08.aiff")); f.add_tags(); f.tags.add(TIT2(encoding=3, text="Aiff Song")); f.tags.add(USLT(encoding=3, lang="eng", desc="", text="Aiff line one\nAiff line two")); f.save()
+
+for i, (name, title) in enumerate([("01", "Koi Eight"), ("02", "Dos Cyrillic"), ("03", "Utf Sixteen"), ("04", "Chinese Gbk"), ("05", "Japanese Sjis"), ("06", "Arabic Rtf")]):
+    id3("S/%s.mp3" % name, title)
+open(P("A/03.lrc"), "wb").write("[ar:Nobody]\n[00:01.00]Сайдкар первая\n[00:06.00]Сайдкар вторая\n[00:12.00]Третья строка\n".encode("cp1251"))
+open(P("S/01.txt"), "wb").write("Строка в кодировке КОИ\nи ещё одна строка текста\n".encode("koi8_r"))
+open(P("S/02.txt"), "wb").write("Досовская строка текста\nвторая досовская строка\n".encode("cp866"))
+open(P("S/03.lrc"), "wb").write("﻿[00:01.00]Sixteen one\n[00:05.00]Sixteen two\n".encode("utf-16-le"))
+open(P("S/04.txt"), "wb").write("床前明月光，疑是地上霜。\n举头望明月，低头思故乡。\n".encode("gbk"))
+open(P("S/05.txt"), "wb").write("さくら さくら 野山も里も\n見わたす限り かすみか雲か\n".encode("shift_jis"))
+ar = "".join("\\'%02x" % b for b in "مرحبا بالعالم".encode("cp1256")).encode()
+ar2 = "".join("\\'%02x" % b for b in "هذه أغنية جديدة".encode("cp1256")).encode()
+open(P("S/06.rtf"), "wb").write(b"{\\rtf1\\ansi\\ansicpg1252{\\fonttbl{\\f0\\fcharset0 Times;}{\\f1\\fcharset178 Arial;}}\\pard\\f1\\rtlch " + ar + b"\\par " + ar2 + b"\\par}")
+os.makedirs(P("X/Text"), exist_ok=True)
+open(P("X/Text/01-Old Song.rtf"), "wb").write(b"{\\rtf1\\ansi\\deff0{\\fonttbl{\\f0\\fnil Sans;}{\\f2\\fswiss\\fcharset204 Arial Cyr;}}\\pard\\plain\\f2 Old Song\\par\\par \\'d0\\'f2\\'f4 \\'f1\\'f2\\'f0\\'ee\\'ea\\'e0\\par Don\\rquote t stop\\par}")
+open(P("Y/lyrics.htm"), "wb").write("<html><head><meta charset=windows-1252></head><body><h3>1. First</h3><p>Html first one<br>Html first two &amp; more</p><h3>2. Second</h3><p>Html second café<br>last</p></body></html>".encode("cp1252"))
+open(P("C/album.cue"), "w").write('PERFORMER "Kay"\nTITLE "Kilo"\nFILE "album.flac" WAVE\n  TRACK 01 AUDIO\n    TITLE "Kilo One"\n    INDEX 01 00:00:00\n  TRACK 02 AUDIO\n    TITLE "Kilo Two"\n    INDEX 01 00:10:00\n  TRACK 03 AUDIO\n    TITLE "Kilo Three"\n    INDEX 01 00:20:00\n')
+open(P("C/album.lrc"), "w").write("[00:01.00]Image one\n[00:05.00]Image two\n[00:11.00]Image three\n[00:15.00]Image four\n[00:21.00]Image five\n[00:25.00]Image six\n")
+open(P("C/Kilo Three.lrc"), "w").write("[00:01.00]Own three a\n[00:04.00]Own three b\n")
+PY
+L3="LYRICSBEGININD0000210LYR00028Lyrics3 line one
+Lyrics3 two"
+printf '%s%06dLYRICS200' "$L3" "$(printf '%s' "$L3" | wc -c)" >> "$M/A/07.mp3"
+[ -n "$FIXTURES" ] && exit 0
+
+mkdir -p "$W/data/mpd/playlists"
+cat > "$W/mpd.conf" <<EOF
+music_directory "$M"
+playlist_directory "$W/data/mpd/playlists"
+database {
+	plugin "simple"
+	path "$W/data/mpd/database"
+	compress "no"
+}
+pid_file "$R/mpd.pid"
+bind_to_address "$R/mpd.sock"
+log_file "$W/mpd.log"
+auto_update "no"
+playlist_plugin {
+	name "cue"
+	charset "auto"
+}
+audio_output {
+	type "null"
+	name "null"
+	sync "yes"
+}
+EOF
+mpd "$W/mpd.conf" 2>/dev/null
+m update --wait
+
+printf '%s\n' ui.cover_mode=static > "$W/data/settings"
+for f in /usr/share/fonts/truetype/DejaVuSans.ttf /usr/share/fonts/dejavu/DejaVuSans.ttf /usr/share/fonts/TTF/DejaVuSans.ttf; do
+	[ -f "$f" ] && export DISCUI_FONT=$f && break
+done
+CJK=$TOP/output/target/usr/share/fonts/droid/DroidSansFallbackFull.ttf
+[ -f "$CJK" ] || CJK=$(fc-list ':lang=zh' file 2>/dev/null | grep -i droidsansfallback | head -1 | cut -d: -f1)
+export DISCUI_CJK_FONT=${CJK:-}
+DISC_RUN_DIR=$R DISC_DATA_DIR=$W/data DISC_MUSIC_ROOT=$M DISCUI_ROTATE=0 ASAN_OPTIONS=detect_leaks=0 \
+	"$UI" --host >> "$W/discui.log" 2>&1 &
+uipid=$!
+i=0
+while [ ! -S "$R/discui.sock" ] && [ $i -lt 40 ]; do
+	sleep 0.25
+	i=$((i + 1))
+done
+sleep 1
+
+play() {
+	m stop
+	m clear
+	if ! m add "$1" 2> "$W/add.err"; then
+		echo "  cannot add $1: $(cat "$W/add.err")"
+		return 0
+	fi
+	m play || true
+	i=0
+	while [ "$(st lyrics)" = -2 ] || [ "$(st uri)" != "$(printf '%s' "$1" | sed 's/ /%20/g')" ]; do
+		sleep 0.1
+		i=$((i + 1))
+		[ $i -le 80 ] || break
+	done
+}
+lyr() { ui lyrics | sed -n '1s/^= //p' | cut -f1-4 | tr '\t' '|' || true; }
+line() { ui lyrics | sed -n "$(($1 + 2))s/^= [0-9]*\t//p"; }
+case_() {
+	play "$1"
+	check "$2" "$(lyr)|$(line 0)" "$3"
+}
+
+case_ A/01.mp3 "ID3v2.3 USLT UTF-16" "ID3 USLT|UTF-16LE|plain|2|Utf16 line one"
+case_ A/02.mp3 "ID3 SYLT synced" "ID3 SYLT|UTF-16LE|synced|4|First timed"
+case_ A/03.mp3 "sidecar LRC in CP1251 beats nothing" "LRC file|CP1251|synced|3|Сайдкар первая"
+case_ A/04.mp3 "Latin-1 USLT frame holding CP1251" "ID3 USLT|CP1251|plain|2|Первая строка"
+case_ A/05.mp3 "ID3v2.4 USLT UTF-8" "ID3 USLT|UTF-8|plain|2|Version four"
+case_ A/06.mp3 "TXXX UNSYNCEDLYRICS" "ID3 TXXX|UTF-16LE|plain|2|Txxx line one"
+case_ A/07.mp3 "Lyrics3v2 beside APEv2" "Lyrics3|UTF-8|plain|2|Lyrics3 line one"
+case_ B/01.flac "FLAC LYRICS" "FLAC|UTF-8|plain|2|Flac line one"
+case_ B/02.ogg "Ogg Vorbis UNSYNCEDLYRICS" "Ogg|UTF-8|plain|2|Ogg line one"
+case_ B/03.opus "Opus LRC in LYRICS" "Opus|UTF-8|synced|2|Opus timed one"
+case_ B/04.m4a "MP4 ©lyr with CR line ends" "MP4|UTF-8|plain|2|Mp4 line one"
+case_ B/05.wma "ASF WM/Lyrics" "ASF|UTF-16LE|plain|2|Wma line one"
+case_ B/06.mka "Matroska LYRICS" "MKA|UTF-8|plain|2|Matroska line one"
+case_ B/07.wav "WAV id3 chunk" "ID3 USLT|UTF-8|plain|2|Wave line one"
+case_ B/08.aiff "AIFF ID3 chunk" "ID3 USLT|UTF-8|plain|2|Aiff line one"
+case_ S/01.mp3 "sidecar KOI8-R" "text file|KOI8-R|plain|2|Строка в кодировке КОИ"
+case_ S/02.mp3 "sidecar CP866" "text file|CP866|plain|2|Досовская строка текста"
+case_ S/03.mp3 "sidecar UTF-16LE LRC" "LRC file|UTF-16LE|synced|2|Sixteen one"
+case_ S/04.mp3 "sidecar GBK" "text file|GB18030|plain|2|床前明月光，疑是地上霜。"
+case_ S/05.mp3 "sidecar Shift-JIS" "text file|CP932|plain|2|さくら さくら 野山も里も"
+case_ S/06.mp3 "sidecar RTF in Arabic (fcharset178)" "RTF file|CP1256|plain|2|مرحبا بالعالم"
+case_ "X/Sound/01-Old Song.mp3" "Sound/Text tree RTF with Cyrillic font" "RTF file|CP1251|plain|4|Old Song"
+case_ "Y/01 - First.mp3" "HTML album document section" "album doc|CP1252|plain|2|Html first one"
+case_ "Y/02 - Second.mp3" "HTML album document, last section" "album doc|CP1252|plain|2|Html second café"
+case_ C/album.cue/track0002 "CUE image LRC sliced to track 2" "LRC file|UTF-8|synced|2|Image three"
+case_ C/album.cue/track0003 "CUE track own LRC beats image" "LRC file|UTF-8|synced|2|Own three a"
+case_ Z/01.flac "no lyrics" "|"
+
+uic goto nowplaying
+play A/02.mp3
+uic tap 180 150
+check "tap on cover opens the overlay on the cover page" "$(st modal) $(st cvpage)" "1 0"
+shot cover
+PAUSE=1 uic swipe 300 180 60 180 300
+check "swipe left shows lyrics" "$(st cvpage)" "1"
+sleep 1.5
+check "current line follows playback" "$(st lyrline)" "0"
+shot lyrics
+uic swipe 180 5 180 200 300
+check "shade blocked over the overlay" "$(st shade) $(st modal)" "0 1"
+PAUSE=1 uic hold 180 180 900
+e=$(st elapsed)
+check "hold on a line seeks to it" "$([ "$e" -ge 1000 ] && [ "$e" -lt 3500 ] && echo ok || echo "$e")" "ok"
+m next 2>/dev/null || true
+play A/03.mp3
+check "song change keeps the lyrics page" "$(st cvpage) $(st lyrsrc)" "1 LRC%20file"
+shot cyrillic
+play S/04.mp3
+shot chinese
+play S/05.mp3
+shot japanese
+play S/06.mp3
+shot arabic
+play Z/01.flac
+sleep 0.5
+check "song without lyrics returns to the cover" "$(st cvpage) $(st modal)" "0 1"
+PAUSE=1 uic swipe 300 180 60 180 300
+check "no swipe without lyrics" "$(st cvpage)" "0"
+uic tap 180 180
+check "tap closes" "$(st modal)" "0"
+play A/02.mp3
+uic tap 180 150
+check "reopens on the remembered lyrics page" "$(st cvpage)" "1"
+PAUSE=1 uic swipe 5 180 200 180 300
+check "back swipe closes" "$(st modal) $(st nav)" "0 home>nowplaying"
+
+grep -q "ERROR: AddressSanitizer\|runtime error" "$W/discui.log" && { echo "FAIL sanitizer"; grep -m5 "ERROR\|runtime error" "$W/discui.log"; fail=$((fail + 1)); }
+grep "discui: lyrics" "$W/discui.log" | awk '{print $(NF-2)}' | sort -n | tail -1 | xargs -I{} echo "slowest lookup {} ms"
+echo "$pass passed, $fail failed"
+[ "$fail" -eq 0 ]

@@ -179,11 +179,14 @@ static void on_line(struct lconn *c, char *line, void *arg)
 			ui_restart();
 		else if (!strcmp(key, "ui.rotation"))
 			disp_set_rotation(set_get_int(key));
+		else if (!strcmp(key, "lyrics.charset"))
+			lyrics_invalidate();
 		app_notify(EV_SETTINGS);
 	} else if (!strcmp(tag, "!eq")) {
 		app_notify(EV_EQ);
 	} else if (!strcmp(tag, "!mount")) {
 		fsdir_invalidate();
+		lyrics_invalidate();
 		app_notify(EV_MOUNT);
 	} else if (!strcmp(tag, "!shutdown")) {
 		app.sys.shutting_down = true;
