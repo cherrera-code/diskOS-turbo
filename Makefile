@@ -9,7 +9,7 @@ DEFCONFIG := disc_defconfig
 BRMAKE := $(MAKE) -C $(BR) O=$(OUT) BR2_EXTERNAL=$(TOP)
 PATCHES := $(sort $(wildcard $(TOP)/patches/buildroot/*.patch))
 
-.PHONY: all defconfig menuconfig savedefconfig clean distclean
+.PHONY: all defconfig menuconfig savedefconfig clean distclean flash-full flash-update
 all: $(OUT)/.config
 	$(BRMAKE)
 
@@ -40,3 +40,9 @@ distclean:
 
 br-%: $(OUT)/.config
 	$(BRMAKE) $*
+
+flash-full: all
+	scripts/disc-flash rootfs
+
+flash-update: all
+	scripts/disc-update
