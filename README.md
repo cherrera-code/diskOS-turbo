@@ -36,29 +36,58 @@ What you get today:
 ## Goals
 
 1. **Speed.** Tracks start and skip fast. The stock player waits in 1-second steps on a track change and powers the DAC down on pause. discfw keeps the DAC ready: a skip takes 30–50 ms at the same sample rate, about 300 ms when the rate changes.
-2. **Functionality.** Everything the player needs every day, without the stock software. The whole user space is open, so the player can do more: Bluetooth codecs that stock lacks (AAC, LDAC), other MPD plugins, audio streaming over the network (RTP), your own scripts and services.
+2. **Functionality.** Everything the player needs every day, without the stock software. The whole user space is open, so the player can do more: Bluetooth codecs that stock lacks (aptX, aptX HD, Opus), other MPD plugins, audio streaming over the network (RTP), your own scripts and services.
 3. **UX.** A UI made for the round screen, fast lists, clear settings.
 4. **Easy to change.** All source is here. Root shell over USB and SSH, plain shell scripts, a PC build with fake hardware, test scripts that run on the player.
 5. **Later: the newest mainline Linux kernel.** A Linux 7.4 port (almost) works but is parked: [docs/MAINLINE.md](docs/MAINLINE.md).
 
 ## Status
 
-Works: everything in the list above. Details: [docs/USAGE.md](docs/USAGE.md).
+Details: [docs/USAGE.md](docs/USAGE.md).
 
-Not yet: IPv6. The player mounts the card read-only.
-
-### Formats
-
-FLAC, MP3, MP2, WAV, AIFF, ALAC, AAC, Ogg Vorbis, Opus, APE, WavPack, TTA, WMA, Matroska audio (MKA). PCM up to 384 kHz.
-
-CUE sheets: a `.cue` file next to the music, or a sheet inside the music file. Old Windows text encodings work too (Settings → Library → CUE sheet encoding).
-
-Stock firmware plays these, discfw does not (yet):
-
-- DSD (DSF, DFF)
-- SACD ISO images
-- DTS
-- M3U playlist files on the card (discfw has its own playlists)
+| Feature | Stock V2.57 | discfw |
+|---|---|---|
+| Formats | MP3, FLAC, WAV, AIFF, ALAC, AAC, Ogg Vorbis, APE, WavPack, WMA | the same, plus Opus, MP2, MKA |
+| DSD (DSF, DFF), SACD ISO, DTS | yes | no |
+| PCM | up to 384 kHz | up to 384 kHz |
+| CUE sheets | file or embedded | file or embedded, also broken sheets and old Windows encodings |
+| Track start, skip | in 1 s steps | 30–50 ms at the same rate |
+| Gapless | setting | always |
+| ReplayGain | track, album | track, album, auto |
+| Play order, resume, play through folders | yes | yes |
+| Lyrics | LRC (file or tag), online lyrics | LRC, synced tags, plain text, RTF/HTML, album documents, many encodings; card only |
+| Covers | from the card, online | from the card |
+| Gain (H/L) | yes | no |
+| Filter, balance, DRE, volume limit | yes | yes |
+| Equalizer | 10 presets, 10 user presets with 10 bands | AutoEQ files, own presets with 20 parametric filters and 10 bands, a preset per output and per headset |
+| S/PDIF out (3.5 mm) | yes | yes |
+| External USB DAC | "USB AUDIO" mode | switches when plugged in, with the DAC's own volume and buttons |
+| Library | songs, artists, albums, genres, favorites | songs, artists, albums, genres, composers, years, recently added, hi-res |
+| Search | no | yes |
+| Favorites | yes | no |
+| Playlists | yes, M3U import and export | yes (MPD), no M3U files |
+| Delete files on the card | yes | no (the card is read-only) |
+| Languages | 10 | English |
+| Now playing | cover, vinyl, minimal | no cover, static, rotating, vinyl; 9 accent colors |
+| Lock screen | 5 themes, own image | time, date, song, cover, battery |
+| Font size, rotation, brightness | yes | yes |
+| Buttons | volume keys: volume or track, per press type | every button, press type and screen state |
+| Charge limit | 80 % | 50–100 %, skip once; charge current, temperature limit |
+| Power profiles | no | saver, balanced, performance, custom: timeouts, idle power-off, Wi-Fi, Bluetooth and DAC off when unused |
+| Sleep timer, idle power-off, low-battery power-off | yes | yes |
+| Bluetooth headphones: codecs | SBC, AAC, LDAC | SBC up to XQ+, AAC, aptX, aptX HD, LDAC, Opus; a codec per headset |
+| Bluetooth: absolute volume, headphone buttons | yes | yes (absolute volume is a setting) |
+| Bluetooth: headphone battery | no | yes |
+| Bluetooth receiver (phone → player) | SBC, AAC, LDAC | SBC, AAC, aptX, aptX HD |
+| USB storage | yes | yes |
+| USB DAC mode | PCM, DSD (DoP) | PCM |
+| AirPlay, DLNA, Roon Ready, QPlay | yes | no |
+| Phone app | FiiO Control | any [MPD client](https://musicpd.org/clients), for example [M.A.L.P.](https://gitlab.com/gateship-one/malp) |
+| SSH, SFTP | no | yes |
+| Date and time | by hand, NTP, time zone from the IP address | by hand, NTP, time zone list |
+| Firmware update | online or from the card | over USB (`disc-update`) |
+| Reset | factory reset | reset all settings |
+| Root shell, own scripts | no | yes |
 
 ## Before you start
 
