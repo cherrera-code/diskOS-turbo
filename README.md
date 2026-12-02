@@ -73,7 +73,7 @@ sudo apt install build-essential bc bzip2 cpio curl file git libusb-1.0-0 patch 
 
 On Fedora also install `glibc-static`, on openSUSE `glibc-devel-static`.
 
-Or build with only Docker or Podman: see [Build in a container](#build-in-a-container). Flashing still needs Python with `venv`, `curl`, `libusb-1.0` and the static C library on the PC.
+Or build with only Docker or Podman: see [Build in a container](#build-in-a-container). Flashing still needs Python with `venv`, `curl`, `libusb-1.0` , or [flasher app](#experimental-flasher-cross-platform-app)
 
 ## Build
 
