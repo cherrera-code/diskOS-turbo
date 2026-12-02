@@ -14,4 +14,4 @@ ENV PATH=/root/.cargo/bin:$PATH
 ENV RUST_FONTCONFIG_DLOPEN=on
 ENV CFLAGS=
 ENV PKG_CONFIG_PATH=/opt/x/lib/pkgconfig
-ENV RUSTFLAGS="-L native=/opt/x/lib -C link-arg=-L/opt/x/lib -C link-arg=-lxkbcommon-x11 -C link-arg=-lxkbcommon -C link-arg=-lxcb-xkb -C link-arg=-lxcb -C link-arg=-lXau"
+ENV RUSTFLAGS="-L native=/opt/x/lib -C link-arg=-L/opt/x/lib -C link-arg=-lxkbcommon-x11 -C link-arg=-lxkbcommon -C link-arg=-lxcb-xkb -C link-arg=-lxcb -C link-arg=-lXau -C link-arg=-lc"
