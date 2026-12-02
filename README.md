@@ -10,7 +10,7 @@ What you get today:
 - Music playback with [MPD](https://www.musicpd.org/): gapless, PCM up to 384 kHz, without annoying delay before a track starts.
 - CUE sheets, even broken ones and old Windows encodings.
 - Lyrics from the card: synced LRC and plain text from tags, `.lrc`/`.txt`/`.rtf`/`.htm` files and album lyrics documents, in old Windows, DOS, KOI8, Mac and East Asian encodings. Tap the cover, swipe to the lyrics.
-- A new touch UI ([LVGL](https://lvgl.io/)): folders, queue, playlists, library, now playing, lock screen, settings.
+- A new touch UI with optimized performace: folders, queue, playlists, library, now playing, lock screen, settings.
 - Bluetooth headphones: SBC up to XQ+, AAC, aptX, aptX HD, LDAC, Opus; a codec per headset; headphone battery level and buttons.
 - USB storage mode, USB DAC mode, Bluetooth receiver mode (a phone plays through the player), S/PDIF output on the 3.5 mm jack.
 - External USB DAC on the USB-C port: sound moves to it when it is plugged in, with the DAC's own volume control and its own EQ preset.
@@ -18,6 +18,7 @@ What you get today:
 - mDNS: find the player on the network by name.
 - Equalizer: AutoEQ presets from the card, a 10-band graphic EQ, a parametric editor. One preset per output and per Bluetooth headset.
 - Battery indicator, charge limit (can be skipped once), low-battery power-off, sleep timer, configurable buttons.
+- Longer battery life.
 
 | | | |
 |:---:|:---:|:---:|
