@@ -11,17 +11,20 @@
 #include <syslog.h>
 
 #define TIMEOUT_MS 2000
+#define CONNECT_MS 200
 #define IDLE_MASK (MPD_IDLE_PLAYER | MPD_IDLE_MIXER | MPD_IDLE_OUTPUT | MPD_IDLE_OPTIONS | MPD_IDLE_QUEUE)
 
 static struct mpd_connection *cmd, *idle;
 static guint idle_src, retry_src;
 
-static struct mpd_connection *connect_mpd(void)
+static struct mpd_connection *connect_mpd(unsigned timeout_ms)
 {
-	struct mpd_connection *c = mpd_connection_new(MPD_SOCK, 0, TIMEOUT_MS);
+	struct mpd_connection *c = mpd_connection_new(MPD_SOCK, 0, timeout_ms);
 
-	if (c && mpd_connection_get_error(c) == MPD_ERROR_SUCCESS)
+	if (c && mpd_connection_get_error(c) == MPD_ERROR_SUCCESS) {
+		mpd_connection_set_timeout(c, TIMEOUT_MS);
 		return c;
+	}
 	if (c)
 		mpd_connection_free(c);
 	return NULL;
@@ -35,6 +38,8 @@ struct mpd_connection *mpdc(void)
 {
 	gint64 now = now_ms();
 
+	if (!idle)
+		return NULL;
 	if (cmd && mpd_connection_get_error(cmd) == MPD_ERROR_SUCCESS && now - cmd_used > IDLE_PING_MS && !(mpd_send_command(cmd, "ping", NULL) && mpd_response_finish(cmd))) {
 		mpd_connection_free(cmd);
 		cmd = NULL;
@@ -46,7 +51,7 @@ struct mpd_connection *mpdc(void)
 		return cmd;
 	if (cmd)
 		mpd_connection_free(cmd);
-	cmd = connect_mpd();
+	cmd = connect_mpd(TIMEOUT_MS);
 	return cmd;
 }
 
@@ -189,7 +194,7 @@ static gboolean try_connect(gpointer data)
 {
 	(void)data;
 	retry_src = 0;
-	idle = connect_mpd();
+	idle = connect_mpd(CONNECT_MS);
 	if (!idle || !mpdc() || !mpd_send_idle_mask(idle, IDLE_MASK)) {
 		idle_close();
 		schedule_retry();

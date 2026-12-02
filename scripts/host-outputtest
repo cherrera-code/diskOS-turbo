@@ -2,7 +2,8 @@
 # Output routing test on the host: a real MPD with null outputs named like the player's (DAC, BT, USB) and
 # discsys --fake-hw, driven through the discfw CLI. Covers priority USB > BT > DAC, pause or resume on USB and
 # Bluetooth loss (audio.pause_usb_loss, audio.pause_bt_loss), hardware volume pinning MPD at 100, the software
-# volume fallback with a per-device level, and MPD restoring an output that is gone. Needs mpd, mpc, ffmpeg.
+# volume fallback with a per-device level, MPD restoring an output that is gone, and discsys staying responsive while
+# MPD loads its database. Needs mpd, mpc, ffmpeg, python3.
 # Usage: scripts/host-outputtest
 set -e
 TOP=$(cd "$(dirname "$0")/.." && pwd)
@@ -84,10 +85,10 @@ audio_output {
 	enabled "no"
 }
 EOF
-mpd "$W/mpd.conf" 2>/dev/null
-m update --wait
-m add tone.flac
 : > "$W/data/settings"
+python3 -I -c 'import socket, sys, time; s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(64); time.sleep(60)' "$R/mpd.sock" &
+silentpid=$!
+while [ ! -S "$R/mpd.sock" ]; do sleep 0.05; done
 "$B/discsys" --fake-hw > "$W/discsys.log" 2>&1 &
 syspid=$!
 i=0
@@ -95,6 +96,15 @@ while [ ! -S "$R/discsys.sock" ] && [ $i -lt 40 ]; do
 	sleep 0.25
 	i=$((i + 1))
 done
+t0=$(date +%s%N)
+"$B/discfw" state > /dev/null
+check "discsys answers within 1 s while MPD loads (socket open, no greeting)" "$((($(date +%s%N) - t0) < 1000000000))" 1
+kill "$silentpid"
+wait "$silentpid" 2>/dev/null || true
+rm -f "$R/mpd.sock"
+mpd "$W/mpd.conf" 2>/dev/null
+m update --wait
+m add tone.flac
 
 until_eq enabled BT "fake headset at start: BT"
 until_eq out bt "discsys output bt"

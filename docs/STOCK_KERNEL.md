@@ -113,7 +113,7 @@ discd's charge control, every 5 s (`src/discd/power.c`):
 - Charging stops at `battery.limit` %. While the player stays plugged in, it starts again when the charge falls by `battery.resume_drop` %. On plug-in, it charges if the battery is below the limit.
 - `battery.current` selects 1.3 A or 0.6 A. `battery.temp_max` stops charging above that battery temperature (3 °C hysteresis).
 - On battery, discd always turns charging back on. So a dead discd never blocks charging. When the player is off, the stock driver's settings apply.
-- At every boot the charger driver's probe resets the charger and turns charging on, about 2 s after the kernel starts. discd takes over when inittab starts it after `rcS`: 9.8 s in Player mode (the card mount waits), 4.3 s in the USB storage and Bluetooth receiver modes. So each boot on USB power charges for 2–8 s past the limit, about 1 mAh at 600 mA.
+- At every boot the charger driver's probe resets the charger and turns charging on, about 2 s after the kernel starts. discd takes over when inittab starts it after `rcS` (about 1.3 s of scripts), 4.3 s after the kernel starts. So each boot on USB power charges for about 2 s past the limit, about 0.4 mAh at 600 mA.
 - While the boost is on (`REG01` bit 5), discd changes nothing and reports the battery as not powered.
 
 ## Fuel gauge: CW2217

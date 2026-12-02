@@ -1,5 +1,5 @@
 #!/bin/sh
-# Buildroot's rcS plus the boot progress bar (S01splash).
+# Buildroot's rcS plus the boot progress bar (S01splash) and per-script times (uptime) in /run/boot.log.
 splash() { [ -p /run/splash.fifo ] && echo "$1" 1<>/run/splash.fifo; }
 
 n=0
@@ -8,6 +8,7 @@ k=0
 for i in /etc/init.d/S??*; do
 	k=$((k + 1))
 	[ ! -f "$i" ] && continue
+	read t0 _ < /proc/uptime
 	case "$i" in
 	*.sh)
 		(
@@ -20,6 +21,8 @@ for i in /etc/init.d/S??*; do
 		"$i" start
 		;;
 	esac
+	read t1 _ < /proc/uptime
+	echo "${i##*/} $t0 $t1" >> /run/boot.log
 	splash $((k * 100 / n))
 done
 splash exit

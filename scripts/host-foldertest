@@ -2,7 +2,8 @@
 # Folder and library playback regression test on the host: a real MPD (null output) and the headless discui, driven
 # through its debug socket. Covers start track, rejected files, play through folders (chain, stale state, wrap, stop),
 # recursive order, shuffle, CUE sheets, the Library Songs, Hi-res and Recently added menus, Add to playlist, the
-# order of a playlist created from a folder (lib.playlist_sort), and tapping the playing song in each list. Needs mpd, mpc, socat, ffmpeg.
+# order of a playlist created from a folder (lib.playlist_sort), tapping the playing song in each list, and the first
+# frame not waiting for MPD's database load. Needs mpd, mpc, socat, ffmpeg, python3.
 # Usage: scripts/host-foldertest
 set -e
 TOP=$(cd "$(dirname "$0")/.." && pwd)
@@ -115,7 +116,31 @@ audio_output {
 	sync "yes"
 }
 EOF
+python3 -I -c 'import socket, sys, time; s = socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(64); time.sleep(60)' "$R/mpd.sock" &
+silentpid=$!
+while [ ! -S "$R/mpd.sock" ]; do sleep 0.05; done
+: > "$W/data/settings"
+DISC_RUN_DIR=$R DISC_DATA_DIR=$W/data DISC_MUSIC_ROOT=$M DISCUI_ROTATE=0 ASAN_OPTIONS=detect_leaks=0 "$UI" --host >> "$W/discui.log" 2>&1 &
+uipid=$!
+i=0
+while ! grep -q first-frame "$R/boot.log" 2>/dev/null && [ $i -lt 30 ]; do
+	sleep 0.05
+	i=$((i + 1))
+done
+check "first frame within 1.5 s while MPD loads (socket open, no greeting)" "$(grep -c first-frame "$R/boot.log" 2>/dev/null)" 1
+kill "$silentpid"
+wait "$silentpid" 2>/dev/null || true
+rm -f "$R/mpd.sock"
 mpd "$W/mpd.conf" 2>/dev/null
+mpdup() { printf 'state\n' | socat -t3 - "UNIX-CONNECT:$R/discui.sock" | grep -o ' mpd=[01]' | cut -d= -f2; }
+i=0
+while [ "$(mpdup)" != 1 ] && [ $i -lt 30 ]; do
+	sleep 0.1
+	i=$((i + 1))
+done
+check "discui connects once MPD is up" "$(mpdup)" 1
+kill "$uipid" && wait "$uipid" 2>/dev/null || true
+uipid=
 m update --wait
 cue_folders
 sleep 1.1

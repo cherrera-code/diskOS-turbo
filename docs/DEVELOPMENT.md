@@ -68,6 +68,7 @@ Patches:
 | `libglib2/0001-meson-link-test-statx` | uClibc-ng declares `statx`, but the 4.4 headers lack it |
 | `linux-headers/0001-scripts-unifdef-rename-constexpr` | build fix for host gcc 15 (C23) |
 | `brcm-patchram-plus/0001-wait-with-pause-not-sleep-uint-max` | wait with `pause()` instead of a long `sleep()` |
+| `brcm-patchram-plus/0002-wait-250-ms-for-the-firmware-to-boot` | wait 250 ms after Launch RAM, as Linux `btbcm` does: the reset sent at once was lost and resent only after 4 s |
 
 ## Design
 
@@ -119,9 +120,9 @@ Patches:
 
 ### Radios
 
-- `S35radio` loads `bcmdhd` with stock parameters at every boot. It also owns the Bluetooth power line and needs a 1 MB contiguous buffer, so it loads early and stays loaded. The chip stays off until used.
+- `S35radio` loads `bcmdhd` with stock parameters at every boot. It also owns the Bluetooth power line and needs a 1 MB contiguous buffer, so it loads early and stays loaded. The chip stays off until used. Wi-Fi and Bluetooth then start in parallel.
 - Wi-Fi: wpa_supplicant + udhcpc. `wpa_cli` runs `wifi-event`, which gets a new lease when the network changes (udhcpc alone keeps the old one until renewal).
-- Bluetooth: `brcm_patchram_plus` on `ttyS0`, bluetoothd, bluez-alsa as A2DP source (as A2DP sink in the Bluetooth receiver mode). `bt.autoreconnect=0` runs bluetoothd on a copy of `main.conf` with `ReconnectAttempts = 0` and skips the auto-connect at `bt on`.
+- Bluetooth: `brcm_patchram_plus` on `ttyS0` (the patch at 3 Mbaud, 0.7 s to `hci0`; if `hci0` is not there in 3 s, a power cycle and stock's 115200 baud, 4.9 s), bluetoothd, bluez-alsa as A2DP source (as A2DP sink in the Bluetooth receiver mode). `bt.autoreconnect=0` runs bluetoothd on a copy of `main.conf` with `ReconnectAttempts = 0` and skips the auto-connect at `bt on`.
 - bluez-alsa codecs: SBC and AAC (fdk-aac) by default, plus `-c aptx -c aptx-hd -c ldac -c opus`. LDAC comes from `package/libldac` (float build: the fixed-point build costs more CPU). Flags from settings: `--sbc-quality` from `bt.sbc_quality`, `--ldac-quality`/`--ldac-abr` from `bt.ldac_quality`. With `bt.battery`, also HFP-AG for the headphone battery.
 - Codec choice: discsys watches bluez-alsa's PCMs over D-Bus. When a headset's codec is not the chosen one (`GetCodecs` lists what it supports), it calls `PCM1.SelectCodec` and pauses MPD around the switch. bluez-alsa rebuilds the transport, so the PCM goes away and comes back.
 - discsys waits 2 s after a PCM appears before `SelectCodec`, and retries once. Earlier, it cancels BlueZ's AVDTP Open and crashed bluetoothd 5.79.
@@ -145,6 +146,7 @@ All of these need the player running discfw and connected over USB.
 - **Write the NAND from discfw:** `make && scripts/disc-update`. A trial boot as above, then `discflash` on the player writes only the `mtd2` blocks that differ. It reads all of them back through `/dev/mtdblock_bbt_ro2` (the kernel's boot path) and, on success, deletes the trial copy. It refuses while `mtd2` is mounted (a NAND boot). Blocks past the image keep old data; squashfs never reads them. `discflash -n FILE` counts the differing blocks and writes nothing; `discflash -b` lists `mtd2`'s bad blocks as the kernel sees them. For the first install, for stock, and when the player does not boot, use `disc-flash`.
 - **Check the flash:** `scripts/disc-verify` reads `mtd2` back and compares every 128 KiB block with the image. `NODROP=1` checks what is already in the page cache.
 - **Screenshot:** `scripts/disc-shot FILE.png`.
+- **Boot timeline:** `/run/boot.log` lists each init script's start and end (seconds since the kernel started) and discui's first frame.
 - **USB modes:** they restart the player, so test them from a trial boot and arm it again before each switch: `touch /usr/data/discfw/boot/try`, then `discfw mode storage|usbdac|btrx|airplay|player`. USB DAC mode has no serial shell; use SSH.
 
 ## PC build
@@ -195,7 +197,9 @@ The skip, boot, memory and stability rows are from 2026-11-25, before the curren
 |---|---|
 | Skip, same sample rate (from `mpc next` until the PCM runs again, ~10 ms resolution) | 29–49 ms |
 | Skip, rate change | about 300 ms |
-| Services up after kernel start | about 5 s |
+| Services up after kernel start (2026-12-02, NAND boot, `/run/boot.log`) | 4.3 s (was 9.8 s); `rcS` 1.25 s, of which the card mount 0.5 s |
+| First UI frame after kernel start (same) | 4.6 s (before: about 12.8 s, waiting for MPD's database) |
+| Bluetooth ready, bluealsa running (same) | 5.8 s (was 19.3 s); `hci0` 0.7 s after `brcm_patchram_plus` starts (was 8.7 s) |
 | Reboot until USB is back | about 7 s |
 | `S95audio stop` | 0.35 s |
 | Memory use (RSS) | mpd 12.6 MB, bluetoothd 2.9 MB, discui 2.6 MB, dbus 1.1 MB, discd 0.4 MB |

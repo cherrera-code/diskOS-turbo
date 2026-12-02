@@ -1,5 +1,6 @@
 #include "app.h"
 
+#include <disc/paths.h>
 #include <disc/settings.h>
 #include <fcntl.h>
 #include <linux/fb.h>
@@ -48,6 +49,26 @@ static void phys(int x, int y, int *px, int *py)
 	}
 }
 
+static void mark_first_frame(lv_display_t *d)
+{
+	static bool done;
+	char up[32] = "";
+	FILE *f;
+
+	if (done || !lv_display_flush_is_last(d))
+		return;
+	done = true;
+	if ((f = fopen("/proc/uptime", "r"))) {
+		if (fscanf(f, "%31s", up) != 1)
+			up[0] = 0;
+		fclose(f);
+	}
+	if ((f = fopen(disc_run_path("boot.log"), "a"))) {
+		fprintf(f, "discui first-frame %s\n", up);
+		fclose(f);
+	}
+}
+
 static void flush_fb(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 {
 	int32_t w = lv_area_get_width(a);
@@ -74,6 +95,7 @@ static void flush_fb(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 				*(uint16_t *)dst = s[x];
 		}
 	}
+	mark_first_frame(d);
 	lv_display_flush_ready(d);
 }
 
@@ -83,6 +105,7 @@ static void flush_mem(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 
 	for (int32_t y = a->y1; y <= a->y2; y++, px += w * 4)
 		memcpy(shadow + y * SCR_W + a->x1, px, w * 4);
+	mark_first_frame(d);
 	lv_display_flush_ready(d);
 }
 

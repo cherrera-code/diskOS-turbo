@@ -59,12 +59,25 @@ wifi_stop() {
 	ip link set wlan0 down 2>/dev/null
 }
 
+patchram() {
+	brcm_patchram_plus "$@" --enable_hci --no2bytes --tosleep 200000 --baudrate 3000000 --patchram $BTFW /dev/ttyS0 > /run/patchram.log 2>&1 &
+	echo $! > /run/patchram.pid
+}
+
 bt_start() {
 	rfkill unblock bluetooth
 	if [ ! -e /sys/class/bluetooth/hci0 ]; then
-		brcm_patchram_plus --enable_hci --no2bytes --tosleep 200000 --baudrate 3000000 --patchram $BTFW /dev/ttyS0 > /run/patchram.log 2>&1 &
-		echo $! > /run/patchram.pid
-		wait_for /sys/class/bluetooth/hci0 75 || return 1
+		patchram --use_baudrate_for_download
+		if ! wait_for /sys/class/bluetooth/hci0 15; then
+			logger -t radio "fast BT firmware load failed, retrying at 115200"
+			pid=$(cat /run/patchram.pid)
+			kill "$pid" 2>/dev/null
+			wait "$pid" 2>/dev/null
+			rfkill block bluetooth
+			rfkill unblock bluetooth
+			patchram
+			wait_for /sys/class/bluetooth/hci0 75 || return 1
+		fi
 	fi
 	hfp=
 	[ "$(discfw cfg bt.battery)" = 1 ] && hfp="-p hfp-ag"
@@ -96,8 +109,10 @@ bt_stop() {
 
 start() {
 	driver || { logger -t radio "bcmdhd failed to load"; return 1; }
-	if on wifi; then wifi_start; else ip link set wlan0 down; fi
+	w=
+	if on wifi; then wifi_start & w=$!; else ip link set wlan0 down; fi
 	on bluetooth && bt_start
+	[ -n "$w" ] && wait "$w"
 	return 0
 }
 

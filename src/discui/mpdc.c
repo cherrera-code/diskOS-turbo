@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #define TIMEOUT_MS 3000
+#define CONNECT_MS 200
 #define BATCH 500
 #define PAGE 1000
 #define WRITE_BUF (64 * 1024)
@@ -145,6 +146,8 @@ struct mpd_connection *mpdc(void)
 {
 	int64_t now = mono_ms();
 
+	if (!idle)
+		return NULL;
 	if (cmd && mpd_connection_get_error(cmd) == MPD_ERROR_SUCCESS && now - cmd_used > IDLE_PING_MS && !(mpd_send_command(cmd, "ping", NULL) && mpd_response_finish(cmd))) {
 		mpd_connection_free(cmd);
 		cmd = NULL;
@@ -312,7 +315,9 @@ static void idle_lost(void)
 static void try_connect(lv_timer_t *t)
 {
 	(void)t;
-	idle = mpd_connection_new(MPD_SOCK, 0, TIMEOUT_MS);
+	idle = mpd_connection_new(MPD_SOCK, 0, CONNECT_MS);
+	if (idle && mpd_connection_get_error(idle) == MPD_ERROR_SUCCESS)
+		mpd_connection_set_timeout(idle, TIMEOUT_MS);
 	if (!idle || mpd_connection_get_error(idle) != MPD_ERROR_SUCCESS || !mpdc() || !mpd_send_idle_mask(idle, IDLE_MASK)) {
 		if (idle)
 			mpd_connection_free(idle);
