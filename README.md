@@ -7,8 +7,8 @@ discfw replaces the software of the [FiiO Snowsky Disc](https://www.fiio.com/) m
 
 What you get today:
 
-- Music playback with [MPD](https://www.musicpd.org/): gapless, PCM up to 384 kHz, short delay before a track starts.
-- CUE sheets: separate or embedded, even broken ones and old Windows encodings.
+- Music playback with [MPD](https://www.musicpd.org/): gapless, PCM up to 384 kHz, without annoying delay before a track starts.
+- CUE sheets, even broken ones and old Windows encodings.
 - Lyrics from the card: synced LRC and plain text from tags, `.lrc`/`.txt`/`.rtf`/`.htm` files and album lyrics documents, in old Windows, DOS, KOI8, Mac and East Asian encodings. Tap the cover, swipe to the lyrics.
 - A new touch UI ([LVGL](https://lvgl.io/)): folders, queue, playlists, library, now playing, lock screen, settings.
 - Bluetooth headphones: SBC up to XQ+, AAC, aptX, aptX HD, LDAC, Opus; a codec per headset; headphone battery level and buttons.
