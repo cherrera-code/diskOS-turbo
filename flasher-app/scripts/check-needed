@@ -1,0 +1,12 @@
+#!/bin/sh
+# Fails unless the ELF needs only glibc's own libraries (and libgcc_s).
+set -eu
+bad=$(readelf -d "$1" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p' |
+	grep -v -E '^(libc\.so\.6|libm\.so\.6|libdl\.so\.2|libpthread\.so\.0|librt\.so\.1|libgcc_s\.so\.1|ld-linux.*\.so\.[0-9])$' || true)
+if [ -n "$bad" ]; then
+	echo "check-needed: $1 needs more than glibc:" >&2
+	echo "$bad" >&2
+	exit 1
+fi
+glibc=$(objdump -T "$1" | sed -n 's/.*GLIBC_\([0-9.]*\).*/\1/p' | sort -V | tail -1)
+echo "check-needed: $1 needs only glibc (newest symbol version $glibc)"

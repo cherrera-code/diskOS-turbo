@@ -16,3 +16,4 @@ __pycache__/
 /src/discsys/discsys
 /src/discsys/discfw
 /src/discui/discui
+/flasher-app/target/

@@ -153,6 +153,19 @@ scripts/disc-flash stock
 
 Then steps 4–6 above. This writes FiiO's original V2.57 root file system (`output/images/stock-rootfs-v257-96M.bin`). Your stock settings stay. discfw's folder `/usr/data/discfw` stays too, and stock ignores it.
 
+## Experimental flasher cross-platform app
+
+`discfw-flasher` ([flasher-app/](flasher-app/README.md)) does the same jobs as the scripts above. It is one program for Linux, macOS and Windows, with a window or a command line. It needs no external dependencies. A full write of an unchanged image takes about 2 minutes.
+
+Ready-made binaries are in the [nightly release](https://github.com/olegantonyan/discfw/releases/tag/nightly), rebuilt on every push. Or build it:
+
+```
+cd flasher-app && cargo build --release
+target/release/discfw-flasher install ../output/images/rootfs.squashfs
+target/release/discfw-flasher update ../output/images/rootfs.squashfs
+target/release/discfw-flasher restore-stock
+```
+
 ## Hardware
 
 | Part | What |
@@ -228,6 +241,7 @@ Both keep FiiO's kernel and write only `mtd2`, so both go back to stock the same
 - [docs/STOCK_KERNEL.md](docs/STOCK_KERNEL.md): how discfw uses the stock kernel, kernel bugs and workarounds, the blob list.
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): source layout, flash partitions, design, testing without flashing, PC build, device tests, roadmap.
 - [docs/MAINLINE.md](docs/MAINLINE.md): the parked Linux 7.4 port on branch `kernel-74`.
+- [flasher-app/README.md](flasher-app/README.md): `discfw-flasher`, the desktop flasher, and its mask-ROM writer.
 
 ## License
 

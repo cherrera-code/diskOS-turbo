@@ -1,0 +1,6 @@
+# discfw-flasher: lets the logged-in user reach the FiiO Snowsky Disc without root.
+# Mask-ROM (flash) mode, Ingenic X2000 boot ROM:
+SUBSYSTEM=="usb", ATTR{idVendor}=="a108", ATTR{idProduct}=="eaef", MODE="0660", TAG+="uaccess"
+# discfw's USB serial console (Player and USB storage modes):
+SUBSYSTEM=="tty", ATTRS{idVendor}=="0525", ATTRS{idProduct}=="a4a7", ATTRS{manufacturer}=="discfw", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="tty", ATTRS{idVendor}=="0525", ATTRS{idProduct}=="a4a5", ATTRS{manufacturer}=="discfw", MODE="0660", TAG+="uaccess"

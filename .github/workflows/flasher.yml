@@ -1,0 +1,103 @@
+name: flasher
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    paths: ["flasher-app/**", ".github/workflows/flasher.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: flasher-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: flasher-app
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup update stable && rustup default stable
+      - run: cargo test -p discfw-flasher-core --locked
+      - run: make -C writer test
+
+  linux:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: scripts/build-linux
+      - run: |
+          arch=$(uname -m)
+          mkdir -p target/pkg
+          cp "target/dist/discfw-flasher-linux-$arch" target/pkg/discfw-flasher
+          tar -C target/pkg -czf "target/dist/discfw-flasher-linux-$arch.tar.gz" discfw-flasher
+      - uses: actions/upload-artifact@v7
+        with:
+          name: discfw-flasher-linux-${{ runner.arch }}
+          path: flasher-app/target/dist/*.tar.gz
+
+  macos:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup update stable && rustup default stable && rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - run: |
+          export MACOSX_DEPLOYMENT_TARGET=12.0
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+          app=target/dist/discfw-flasher.app/Contents
+          mkdir -p "$app/MacOS"
+          lipo -create -output "$app/MacOS/discfw-flasher" target/aarch64-apple-darwin/release/discfw-flasher target/x86_64-apple-darwin/release/discfw-flasher
+          cp packaging/Info.plist "$app/Info.plist"
+          cd target/dist && ditto -c -k --keepParent discfw-flasher.app discfw-flasher-macos.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: discfw-flasher-macos
+          path: flasher-app/target/dist/discfw-flasher-macos.zip
+
+  windows:
+    runs-on: windows-2025
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup update stable && rustup default stable
+      - run: cargo build --release --locked
+      - shell: bash
+        run: mkdir -p target/dist && cp target/release/discfw-flasher.exe target/dist/discfw-flasher-windows-x86_64.exe
+      - uses: actions/upload-artifact@v7
+        with:
+          name: discfw-flasher-windows
+          path: flasher-app/target/dist/discfw-flasher-windows-x86_64.exe
+
+  nightly:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    needs: [test, linux, macos, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: .
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd dist
+          sha256sum -- * > sha256sums.txt
+          cat > notes.md <<EOF
+          Built from ${GITHUB_SHA} on every push to master. No discfw image yet; build one with \`make\` (see README).
+          EOF
+          gh release delete nightly --yes --cleanup-tag || true
+          gh release create nightly --prerelease --target "$GITHUB_SHA" --title "Nightly $(date -u +%Y-%m-%d) (${GITHUB_SHA::7})" --notes-file notes.md discfw-flasher-* sha256sums.txt

@@ -107,6 +107,35 @@ static int program(int mtd, off_t off)
 	return -1;
 }
 
+static int list_bad(void)
+{
+	char mtd_path[64];
+	struct mtd_info_user info;
+	unsigned count = 0;
+	int num = find_mtd("rootfs"), mtd;
+
+	if (num < 0)
+		die("no rootfs partition in /proc/mtd");
+	snprintf(mtd_path, sizeof(mtd_path), "/dev/mtd%d", num);
+	mtd = open(mtd_path, O_RDONLY);
+	if (mtd < 0 || ioctl(mtd, MEMGETINFO, &info))
+		die("%s: %s", mtd_path, strerror(errno));
+	printf("%s bad blocks:", mtd_path);
+	for (unsigned b = 0; b < info.size / info.erasesize; b++) {
+		loff_t off = (loff_t)b * info.erasesize;
+		int r = ioctl(mtd, MEMGETBADBLOCK, &off);
+
+		if (r < 0)
+			die("cannot check block %u: %s", b, strerror(errno));
+		if (r) {
+			printf(" %u", b);
+			count++;
+		}
+	}
+	printf(" (%u)\n", count);
+	return 0;
+}
+
 int main(int argc, char **argv)
 {
 	int dry = argc == 3 && !strcmp(argv[1], "-n");
@@ -120,8 +149,10 @@ int main(int argc, char **argv)
 	unsigned n, total, ngood = 0, *good, written = 0, same = 0, newbad = 0, p = 0;
 	int num, bdev, mtd, img;
 
+	if (argc == 2 && !strcmp(argv[1], "-b"))
+		return list_bad();
 	if (argc != 2 + dry) {
-		fprintf(stderr, "usage: discflash [-n] SQUASHFS\n");
+		fprintf(stderr, "usage: discflash [-n] SQUASHFS | discflash -b\n");
 		return 2;
 	}
 	num = find_mtd("rootfs");

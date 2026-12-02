@@ -1,0 +1,16 @@
+#!/bin/sh
+# Linux release binary that needs only glibc 2.31+ (X/xkb libraries linked in; Wayland, Vulkan and EGL are loaded at
+# run time by the GUI only). Builds in a Debian 11 container (podman or docker). Output: target/dist/discfw-flasher-linux-ARCH
+set -eu
+HERE=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
+ENGINE=$(command -v podman || command -v docker || true)
+[ -n "$ENGINE" ] || { echo "build-linux: needs podman or docker" >&2; exit 1; }
+ARCH=$(uname -m)
+IMAGE=discfw-flasher-build:bullseye-$ARCH
+GITHUB_SHA=${GITHUB_SHA:-$(git -C "$HERE" rev-parse HEAD 2>/dev/null || true)}
+export GITHUB_SHA
+"$ENGINE" build -t "$IMAGE" -f "$HERE/scripts/Containerfile.linux" "$HERE/scripts"
+"$ENGINE" run --rm -e GITHUB_SHA -v "$HERE:/src" -w /src -v "discfw-flasher-registry-$ARCH:/root/.cargo/registry" -v "discfw-flasher-git-$ARCH:/root/.cargo/git" "$IMAGE" sh -c 't=$(rustc -vV | sed -n "s/^host: //p") && cargo build --release --locked --target "$t" --target-dir target/linux-glibc && cp "target/linux-glibc/$t/release/discfw-flasher" target/linux-glibc/discfw-flasher && scripts/check-needed target/linux-glibc/discfw-flasher'
+mkdir -p "$HERE/target/dist"
+cp "$HERE/target/linux-glibc/discfw-flasher" "$HERE/target/dist/discfw-flasher-linux-$ARCH"
+echo "target/dist/discfw-flasher-linux-$ARCH"

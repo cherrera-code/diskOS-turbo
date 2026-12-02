@@ -1,0 +1,27 @@
+[package]
+name = "discfw-flasher"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Installs discfw on the FiiO Snowsky Disc, updates it, or restores the stock firmware"
+
+[features]
+default = ["gui"]
+gui = ["dep:gpui", "dep:gpui_platform", "dep:rfd"]
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }
+discfw-flasher-core = { path = "../core" }
+gpui = { git = "https://github.com/zed-industries/zed", tag = "v1.30.2", optional = true }
+rfd = { version = "0.18", optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_platform = { git = "https://github.com/zed-industries/zed", tag = "v1.30.2", optional = true, features = ["x11", "wayland"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui_platform = { git = "https://github.com/zed-industries/zed", tag = "v1.30.2", optional = true, features = ["font-kit", "runtime_shaders"] }
+
+[target.'cfg(windows)'.dependencies]
+gpui_platform = { git = "https://github.com/zed-industries/zed", tag = "v1.30.2", optional = true }
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }

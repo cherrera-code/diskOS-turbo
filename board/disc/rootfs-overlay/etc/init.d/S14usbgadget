@@ -27,7 +27,7 @@ acm() {
 }
 
 player() {
-	gadget disc 0x0525 0xa4a7 "0x02 0x00 0x00" && acm || return 1
+	gadget disc 0x0525 0xa4a7 "0xef 0x02 0x01" && acm || return 1
 	echo "discfw Serial" > $G/strings/0x409/product
 	echo ACM > $G/configs/c.1/strings/0x409/configuration
 }
