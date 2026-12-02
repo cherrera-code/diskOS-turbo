@@ -49,7 +49,6 @@ Details: [docs/USAGE.md](docs/USAGE.md).
 |---|---|---|
 | Formats | MP3, FLAC, WAV, AIFF, ALAC, AAC, Ogg Vorbis, APE, WavPack, WMA | the same, plus Opus, MP2, MKA |
 | DSD (DSF, DFF), SACD ISO, DTS | yes | no |
-| PCM | up to 384 kHz | up to 384 kHz |
 | CUE sheets | file or embedded | file or embedded, also broken sheets and old Windows encodings |
 | Track start, skip | in 1 s steps | 30–50 ms at the same rate |
 | Gapless | setting | always |
@@ -64,7 +63,7 @@ Details: [docs/USAGE.md](docs/USAGE.md).
 | External USB DAC | "USB AUDIO" mode | switches when plugged in, with the DAC's own volume and buttons |
 | Library | songs, artists, albums, genres, favorites | songs, artists, albums, genres, composers, years, recently added, hi-res |
 | Search | no | yes |
-| Favorites | yes | no |
+| Favorites | yes | no (playlists instead) |
 | Playlists | yes, M3U import and export | yes (MPD), no M3U files |
 | Delete files on the card | yes | no (the card is read-only) |
 | Languages | 10 | English |
