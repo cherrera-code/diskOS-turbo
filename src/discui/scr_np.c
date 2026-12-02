@@ -60,7 +60,7 @@ static void update_format(struct np *n)
 		return;
 	}
 	lv_label_set_text_fmt(n->fmt, "%s  %u.%u kHz / %u bit  %s", ext, app.mpd.rate / 1000, app.mpd.rate % 1000 / 100,
-			      app.mpd.bits, app.sys.out_bt ? LV_SYMBOL_BLUETOOTH : LV_SYMBOL_VOLUME_MAX);
+			      app.mpd.bits, ui_out_symbol());
 }
 
 static bool animate(struct np *n)
@@ -298,8 +298,12 @@ static void song_info(void)
 {
 	const struct song *s = &app.mpd.cur;
 	const struct lyr_found *l = lyrics_current();
-	char buf[3200], d[16], lyr[400];
+	char buf[3200], d[16], lyr[400], out[96];
 
+	if (app.sys.out == OUT_USB)
+		snprintf(out, sizeof(out), "USB DAC (%s)", app.sys.usb_name);
+	else
+		snprintf(out, sizeof(out), "%s", app.sys.out == OUT_BT ? "Bluetooth" : "DAC");
 	if (l)
 		snprintf(lyr, sizeof(lyr), "%s, %s, %s, %d lines%s%s", l->l.synced ? "synced" : "plain", l->src, l->cs,
 			 l->l.n, l->file[0] ? "\n" : "", l->file);
@@ -310,7 +314,7 @@ static void song_info(void)
 		 "Length: %s\nFormat: %u Hz, %u bit, %u ch\nBitrate: %u kbps\nOutput: %s\nLyrics: %s\n\n%s",
 		 s->title, s->artist, s->album, s->albumartist, s->date, s->genre, s->track, s->disc,
 		 fmt_time(d, sizeof(d), total_ms()), app.mpd.rate, app.mpd.bits, app.mpd.channels, app.mpd.kbps,
-		 app.sys.out_bt ? "Bluetooth" : "DAC", lyr, s->uri);
+		 out, lyr, s->uri);
 	ui_info("Song info", buf);
 }
 

@@ -13,8 +13,9 @@
 #define TEXT_MAX 8192
 #define BT_PREFIX "eq.btname."
 
-static const char *const outputs[] = { "dac", "spdif", "bt" };
-static char *written[3];
+static const char *const outputs[] = { "dac", "spdif", "bt", "usb" };
+static const char *const keys[] = { "eq.dac", "eq.spdif", "eq.bt", "eq.usb" };
+static char *written[G_N_ELEMENTS(outputs)];
 
 static struct eq_preset dirty;
 static char dirty_name[EQ_NAME_MAX];
@@ -46,14 +47,9 @@ static const char *bt_device_id(void)
 
 static const char *resolve(int out)
 {
-	const char *dev;
+	const char *dev = out == 2 ? bt_device_id() : NULL;
 
-	if (out == 0)
-		return set_get("eq.dac");
-	if (out == 1)
-		return set_get("eq.spdif");
-	dev = bt_device_id();
-	return dev ? dev : set_get("eq.bt");
+	return dev ? dev : set_get(keys[out]);
 }
 
 static bool is_dirty(const char *id)
@@ -72,7 +68,7 @@ static int load(const char *id, struct eq_preset *p)
 
 void eq_apply(void)
 {
-	for (int i = 0; i < 3; i++) {
+	for (int i = 0; i < (int)G_N_ELEMENTS(outputs); i++) {
 		const char *id = resolve(i);
 		char file[16], text[4096] = "";
 		struct eq_preset p;
@@ -130,9 +126,7 @@ static bool exists(const char *name)
 
 static void reassign(const char *old_id, const char *new_id)
 {
-	static const char *const keys[] = { "eq.dac", "eq.spdif", "eq.bt" };
-
-	for (int i = 0; i < 3; i++)
+	for (int i = 0; i < (int)G_N_ELEMENTS(keys); i++)
 		if (!strcmp(set_get(keys[i]), old_id))
 			cfg_set(keys[i], new_id ? new_id : "");
 	state_rewrite(BT_PREFIX, old_id, new_id);

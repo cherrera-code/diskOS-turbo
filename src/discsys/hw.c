@@ -36,6 +36,17 @@ void hw_volpct(int pct)
 		logmsg(LOG_WARNING, "discd volpct failed");
 }
 
+void hw_usbvol(int pct)
+{
+	char cmd[32];
+
+	if (sys.fake_hw)
+		return;
+	snprintf(cmd, sizeof(cmd), "usbvol %d", pct);
+	if (hw_request(cmd, NULL, 0))
+		logmsg(LOG_WARNING, "discd usbvol failed");
+}
+
 static void parse_bat(const char *line)
 {
 	struct bat b = { .valid = true };
@@ -89,6 +100,8 @@ static void on_line(struct lconn *c, char *line, void *arg)
 		on_jack(kv_get_int(line, "plugged", 1));
 	} else if (!strncmp(line, "!bat ", 5)) {
 		bat_event(line + 5);
+	} else if (!strncmp(line, "!usbdac ", 8)) {
+		output_usb_event(line + 8);
 	}
 }
 
@@ -132,6 +145,10 @@ static gboolean connect_watch(gpointer data)
 	if (hw_request("battery", reply, sizeof(reply)) == 0 && reply[2] == ' ') {
 		reply[strcspn(reply, "\n")] = 0;
 		bat_event(reply + 3);
+	}
+	if (hw_request("usbdac", reply, sizeof(reply)) == 0 && reply[2] == ' ') {
+		reply[strcspn(reply, "\n")] = 0;
+		output_usb_event(reply + 3);
 	}
 	return G_SOURCE_REMOVE;
 }

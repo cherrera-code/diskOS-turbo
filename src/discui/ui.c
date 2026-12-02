@@ -154,7 +154,12 @@ static void volume_changed(uint32_t evs, void *ctx)
 	if (lv_obj_is_hidden(volume))
 		return;
 	lv_arc_set_value(vol_arc, app.sys.volume);
-	lv_label_set_text_fmt(vol_label, "%s %d", app.sys.out_bt ? LV_SYMBOL_BLUETOOTH : LV_SYMBOL_VOLUME_MAX, app.sys.volume);
+	lv_label_set_text_fmt(vol_label, "%s %d", ui_out_symbol(), app.sys.volume);
+}
+
+const char *ui_out_symbol(void)
+{
+	return app.sys.out == OUT_BT ? LV_SYMBOL_BLUETOOTH : app.sys.out == OUT_USB ? LV_SYMBOL_USB : LV_SYMBOL_VOLUME_MAX;
 }
 
 void ui_volume_overlay(void)

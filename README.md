@@ -13,6 +13,7 @@ What you get today:
 - A new touch UI ([LVGL](https://lvgl.io/)): folders, queue, playlists, library, now playing, lock screen, settings.
 - Bluetooth headphones: SBC up to XQ+, AAC, aptX, aptX HD, LDAC, Opus; a codec per headset; headphone battery level and buttons.
 - USB storage mode, USB DAC mode, Bluetooth receiver mode (a phone plays through the player), S/PDIF output on the 3.5 mm jack.
+- External USB DAC on the USB-C port: sound moves to it when it is plugged in, with the DAC's own volume control and its own EQ preset.
 - Wi-Fi with SSH, SFTP and MPD over the network. Any [MPD client](https://musicpd.org/clients) can control the player, also over a phone's Wi-Fi hotspot.
 - mDNS: find the player on the network by name.
 - Equalizer: AutoEQ presets from the card, a 10-band graphic EQ, a parametric editor. One preset per output and per Bluetooth headset.

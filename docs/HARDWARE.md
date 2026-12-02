@@ -20,7 +20,7 @@ Facts about the FiiO Snowsky Disc that matter for discfw. Sources: the stock V2.
 | Wi-Fi | AP6212 module = Broadcom BCM43438 | SDIO | `wlan0` (`bcmdhd.ko`) |
 | Bluetooth | same chip | UART0 (`ttyS0`), 3 Mbaud | `hci0` |
 | microSD | | MSC2, 4-bit | `/dev/mmcblk0p1` |
-| USB | USB-C, DWC2 OTG | | gadget (`configfs`) |
+| USB | USB-C, DWC2 OTG | | gadget (`configfs`), host (`usb_role`) |
 | Console | UART3 (`ttyS3`), 115200 baud | | kernel console |
 
 ## SoC
@@ -115,4 +115,5 @@ FiiO's update files are signed (ECDSA P-256), so the normal updater does not ins
 ## USB
 
 - USB-C with a DWC2 OTG controller. discfw uses it as a USB gadget: a serial port (the root shell), plus the microSD card in USB storage mode. In USB DAC mode, a UAC2 sound card alone.
+- USB host for an external USB DAC in Player mode. The USB-C controller is dual-role: on a sink attach the charger powers the port from the battery (5 V boost, PB27 = 1). Tested with a FiiO KA5 (UAC2): 44.1–768 kHz, 16/24/32-bit ([STOCK_KERNEL.md](STOCK_KERNEL.md#usb-host)).
 - In mask-ROM mode the SoC shows up as `a108:eaef`.

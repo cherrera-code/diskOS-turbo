@@ -81,6 +81,9 @@ Patches:
 | Equalizer | see [below](#equalizer) | Works for MPD, `discuac` and Bluetooth without patching MPD. |
 | DAC | `discd` opens `/dev/cs43131` and `/dev/cs43131c` once and keeps them open | Opening runs the full init. Rate change = rate on A, then on C. `audio.balance`, `audio.filter`, `audio.dre` use the stock driver's ioctls, sent only once they differ from the default. |
 | USB DAC bridge | `discuac`: a capture thread reads the gadget into a 1 s ring. The main thread opens `disc` (or `disc_spdif24`/`176`/`192`) at the measured rate. It drops or repeats single frames to keep 30 ms of buffer (up to 500 ppm drift). | The kernel guesses the host's rate wrong, so `discuac` measures it. Opening the DAC at a new rate takes about 200 ms, longer than the gadget's buffer lasts at 384 kHz. Measured: 3 % CPU at 384 kHz; the test PC ran 244 ppm fast at 44.1 and 48 kHz. |
+| Output routing | discsys (`output.c`, Player mode) enables one MPD output: `USB` if discd reports a USB DAC ready, else `BT` while a bluez-alsa A2DP PCM exists (held 6 s through a codec switch or a dropped link while the headset is still connected), else `DAC`. One command list enables the new output and disables the rest; playback pauses around it and resumes. On a loss it pauses per `audio.pause_usb_loss` / `audio.pause_bt_loss`, or resumes on the next output (also after an MPD error pause). For 3 s after start it does not step down, while MPD restores outputs and Bluetooth comes up. | One place knows every output (it replaced the `discbt` shell loop), so volume, EQ, toasts and the internal DAC's power-down follow the same decision. |
+| USB host | discd (`usbhost.c`, 250 ms tick, Player mode only): `typec_state` `AttachedSource` for 2 ticks → role `host`. The first ALSA card with `usbid` and a playback PCM, the same for 2 ticks (7 after it vanished with the cable still attached: a plug wobbling on the way out re-enumerates the DAC), is renamed `DiscUSB` and its mixer probed (playback dB range ≥ 30 dB; PCM, Master, Headphone, Speaker first). Detach → role `device` and 5 V off (`_IO('I',0x29)`). A non-audio device, or no card in 10 s → role `device`, 5 V off until unplugged. discsys sends the volume (`usbvol`) and keeps MPD at 100; discd sets the control in dB with the internal DAC's curve. | The kernel powers the port on a sink attach but never powers it off ([STOCK_KERNEL.md](STOCK_KERNEL.md#usb-host)). The fixed card id gives ALSA a stable name whatever the card index. The mixer is opened per change, so discd never holds the card when it goes away. |
+| USB buttons | discsys (`usbkeys.c`): while a USB DAC is ready, it opens each `/dev/input/event*` on the USB bus that has a media key, and scans again 2 s later. It maps kernel key codes (`KEY_VOLUMEUP`, `KEY_PLAYPAUSE`, `KEY_NEXTSONG`…), counts play/pause presses itself and repeats held volume keys. | DACs, dongles and USB-C headsets send the standard HID consumer usages, which the kernel maps to the same key codes for every device. One-button remotes leave multi-press to the host, and not every device repeats a held key. |
 | Shutdown | `S95audio stop` pauses MPD (position kept), stops it, then powers the DAC down | no pop at power-off |
 | Charge limit | `discd`, every 5 s ([STOCK_KERNEL.md](STOCK_KERNEL.md#charger-sgm41513)) | The stock ioctls also force a 2.4 A input limit. Unplugged → charging on, so a dead `discd` never blocks charging. |
 | Radios | see [below](#radios) | |
@@ -96,7 +99,7 @@ Patches:
 
 ### Supervision
 
-- inittab `respawn`: `discd`, `discsys`, `mpd-run`, `mode-run` (USB DAC and Bluetooth receiver bridges), `discui`, `discbt`, `guard`.
+- inittab `respawn`: `discd`, `discsys`, `mpd-run`, `mode-run` (USB DAC and Bluetooth receiver bridges), `discui`, `guard`.
 - The `respawn` helper restarts a daemon 2 s after it exits. Used for the daemons that init scripts start and stop: `dbus-daemon`, `bluetoothd`, `wpa_supplicant`, `wpa_cli`, `udhcpc`, `dropbear`. bluealsa has its own loop.
 - When bluetoothd comes back, discsys reconnects the headset it lost.
 - discsys pings the UI every 5 s and kills it after 3 missed answers. Two UI crashes in 10 s → safe mode.
@@ -105,8 +108,8 @@ Patches:
 
 ### Equalizer
 
-- ALSA `extplug` `disc_eq` (`libasound_module_pcm_disc_eq.so`) in front of every output: `disc` → `disc_dac` (the hooks PCM), `disc_spdif` → `disc_spdif_hw`, `disc_bt` → `bluealsa`.
-- discsys resolves the preset for each output and writes it to `/run/eq.dac`, `eq.spdif`, `eq.bt`. The plugin checks the file 20 times per second of audio and applies changes live.
+- ALSA `extplug` `disc_eq` (`libasound_module_pcm_disc_eq.so`) in front of every output: `disc` → `disc_dac` (the hooks PCM), `disc_spdif` → `disc_spdif_hw`, `disc_bt` → `bluealsa`, `disc_usb` → `disc_usb_hw` (card `DiscUSB`).
+- discsys resolves the preset for each output and writes it to `/run/eq.dac`, `eq.spdif`, `eq.bt`, `eq.usb`. The plugin checks the file 20 times per second of audio and applies changes live.
 - Core in libdisc (`eq.c`): parser, RBJ biquads in double precision, auto preamp, DSP.
 - Format and channels pass through (S16, S24, S24_3, S32). No filters and 0 dB preamp → bit-exact copy.
 - Same filter count → coefficients swap, filter state kept. Otherwise a 5 ms fade out and in.
@@ -155,6 +158,8 @@ Environment: `DISC_RUN_DIR` (sockets, default `/run`), `DISC_DATA_DIR` (settings
 
 `scripts/host-foldertest` tests folder playback end to end. It makes a small music tree, runs a PC MPD (null output) and the headless UI, taps and uses menus, and checks the queue: start track, rejected files, play through folders, end of card, recursive order, shuffle, CUE sheets, the Library Songs, Hi-res and Recently added menus, and the order of a playlist created from a folder. Also needs mpd, mpc, socat and ffmpeg. Run it after any change to folder or library playback.
 
+`scripts/host-outputtest` tests output routing: a PC MPD with null outputs named like the player's (DAC, BT, USB) and `discsys --fake-hw` (`discfw usb attach [hw] | detach`, `discfw bt connect | disconnect`). It checks the priority, pause or resume on a USB or Bluetooth loss, MPD pinned at 100 with hardware volume, the per-device software volume, and an output MPD restored that is gone. Needs mpd, mpc and ffmpeg. Run it after any change to routing or volume.
+
 `scripts/host-lyricstest [SHOT_DIR]` tests lyrics end to end the same way: generated files carry lyrics in every tag format (ID3 USLT/SYLT/TXXX, Vorbis, Opus, MP4, ASF, Matroska, APE, Lyrics3, WAV/AIFF chunks) and sidecars in legacy encodings (KOI8-R, CP866, CP1251, UTF-16, GBK, Shift-JIS, RTF and HTML documents, a CUE image), then it taps, swipes and holds in the cover/lyrics overlay. Also needs python3-mutagen. `--fixtures DIR` only writes the files (small ones, for the player). `make -C src/common test/lyricsdump` builds a host tool that runs the lookup on files or on `path\ttitle\tartist\talbumartist\ttrack\talbum` lines from stdin and prints the source, encoding and time per file.
 
 Needs: a C compiler with ASan/UBSan, make, cmake, ninja, pkg-config, rsync, and the development packages of glib-2.0 (with gio-unix), libmpdclient, libpng, libjpeg and zlib. `make br-lvgl-source` fetches the LVGL source if it is missing.
@@ -176,6 +181,7 @@ Installed in `/usr/libexec/discfw-test/` (source in `scripts/device/`). Run them
 | `lyricstest.sh LIST [OUT]` | plays each URI in LIST and prints the lyrics discui found: lines, synced, source, encoding, lookup ms (changes the queue) |
 | `hwprobe.sh` | read-only hardware overview |
 | `msctest.sh` | USB mass storage next to the serial port, from a RAM disk; run it detached, it reverts by itself |
+| `usbdactest.sh [URI]` | external USB DAC over SSH: asks you to plug and unplug it; role, 5 V, card, routing, rate, volume, pause on loss, battery current |
 
 ## Measurements
 

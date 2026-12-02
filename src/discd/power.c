@@ -15,9 +15,12 @@
 #define GAUGE "/sys/class/power_supply/cw221X-bat/"
 #define TYPEC_STATE "/sys/bus/i2c/devices/2-0022/control/typec_state"
 #define CHARGER_BUS "/dev/i2c-2"
+#define CHARGER_DEV "/dev/sgm41513"
+#define CHARGER_CHARGE_MODE _IO('I', 0x29)
 #define CHARGER_ADDR 0x1a
 #define REG_CTRL 0x01
 #define CHG_CONFIG 0x10
+#define OTG_CONFIG 0x20
 #define REG_ICHG 0x02
 #define ICHG_MASK 0x3f
 #define ICHG_NORMAL 0x2d
@@ -144,7 +147,7 @@ bool power_tick(void)
 {
 	int ctrl, status, cur, prev_cap = bat.cap, prev_status = bat.status;
 	const char *prev_state = bat.state;
-	bool on, want;
+	bool on, want, boosting;
 
 	bat.cap = read_int(GAUGE "capacity", -1);
 	bat.mv = read_int(GAUGE "voltage_now", 0) / 1000;
@@ -157,19 +160,20 @@ bool power_tick(void)
 		return prev_state != bat.state;
 	}
 	bat.status = status;
-	bat.powered = status & PG_STAT;
+	boosting = ctrl & OTG_CONFIG;
+	bat.powered = !boosting && (status & PG_STAT);
 	if (!bat.powered)
 		full_once = false;
 	on = ctrl & CHG_CONFIG;
 	want = want_charging(on);
 	was_powered = bat.powered;
-	if (want != on && reg_write(REG_CTRL, want ? ctrl | CHG_CONFIG : ctrl & ~CHG_CONFIG) == 0) {
+	if (!boosting && want != on && reg_write(REG_CTRL, want ? ctrl | CHG_CONFIG : ctrl & ~CHG_CONFIG) == 0) {
 		on = want;
 		if (bat.powered)
 			syslog(LOG_INFO, "charging %s at %d%% %d.%d C (limit %d%%)", on ? "on" : "off", bat.cap, bat.temp / 10,
 			       bat.temp % 10, limit);
 	}
-	cur = reg_read(REG_ICHG);
+	cur = boosting ? -1 : reg_read(REG_ICHG);
 	if (cur >= 0 && (cur & ICHG_MASK) != ichg && reg_write(REG_ICHG, (cur & ~ICHG_MASK) | ichg) == 0)
 		syslog(LOG_INFO, "charge current code 0x%02x", ichg);
 	if (!bat.powered)
@@ -179,6 +183,26 @@ bool power_tick(void)
 	else
 		bat.state = (const char *[]){ "idle", "charging", "charging", "full" }[(status >> 3) & 3];
 	return prev_cap != bat.cap || prev_state != bat.state || (prev_status ^ bat.status) & 0xf8;
+}
+
+int power_vbus(bool fresh)
+{
+	int status = fresh ? reg_read(REG_STATUS) : bat.status;
+
+	return status < 0 ? -1 : (status >> 5) & 7;
+}
+
+void power_boost_off(void)
+{
+	int fd = open(CHARGER_DEV, O_RDWR | O_CLOEXEC);
+
+	if (fd < 0 || ioctl(fd, CHARGER_CHARGE_MODE) < 0)
+		syslog(LOG_ERR, "charger: 5 V off: %m");
+	else
+		syslog(LOG_INFO, "charger: 5 V off");
+	if (fd >= 0)
+		close(fd);
+	power_tick();
 }
 
 bool power_on_charger(void)

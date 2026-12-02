@@ -53,6 +53,7 @@ int main(int argc, char **argv)
 	cfg_init();
 	mode_init();
 	server_init();
+	output_init();
 	hw_init();
 	screen_init();
 	keys_init();

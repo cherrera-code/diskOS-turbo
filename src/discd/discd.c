@@ -1,6 +1,7 @@
 #include "cs43131_ioctl.h"
 #include "jack.h"
 #include "power.h"
+#include "usbhost.h"
 
 #include <disc/conn.h>
 #include <disc/kv.h>
@@ -25,7 +26,7 @@
 #define INIT_FILTER 2
 #define RELEASE_MS 500
 #define POWER_TICK_MS 5000
-#define JACK_TICK_MS 250
+#define FAST_TICK_MS 250
 #define MAX_CLIENTS 16
 #define CLIENT_IDLE_MS 5000
 #define OUT_MAX 65536
@@ -116,14 +117,14 @@ static int dac_volume(int v)
 	return 0;
 }
 
+int vol_att_cdb(int pct)
+{
+	return (100 - clamp(pct, 0, 100) * set_get_int("audio.vol_max") / 100) * set_get_int("audio.dac_range");
+}
+
 static int pct_to_reg(int pct)
 {
-	int range = set_get_int("audio.dac_range"), max = set_get_int("audio.vol_max");
-
-	if (pct <= 0)
-		return VOL_MUTE;
-	pct = clamp(pct, 0, 100) * max / 100;
-	return clamp((100 - pct) * range * 2 / 100, 0, VOL_MUTE - 1);
+	return pct <= 0 ? VOL_MUTE : clamp(vol_att_cdb(pct) / 50, 0, VOL_MUTE - 1);
 }
 
 static void dac_filter_dre(void)
@@ -296,6 +297,18 @@ static void event_jack(void)
 	broadcast(line);
 }
 
+static void event_usbdac(void)
+{
+	struct kvbuf b;
+
+	kv_init(&b);
+	kv_raw(&b, "!usbdac");
+	usbhost_status(&b);
+	kv_end(&b);
+	broadcast(b.s);
+	kv_free(&b);
+}
+
 static void schedule_off(void)
 {
 	int idle = set_profile_int(power_on_charger(), "dac_off_s");
@@ -313,6 +326,7 @@ static void reload(void)
 	dac_apply_volume();
 	dac_filter_dre();
 	schedule_off();
+	usbhost_reload();
 }
 
 static void handle(struct client *cl, char *line)
@@ -337,6 +351,15 @@ static void handle(struct client *cl, char *line)
 		event_bat();
 		kv_raw(&b, "ok");
 		power_status(&b, false);
+		goto reply;
+	}
+	if (!strcmp(cmd, "usbdac") || !strcmp(cmd, "usbvol")) {
+		if (cmd[3] == 'v' && usbhost_vol(atoi(arg))) {
+			kv_raw(&b, "err usbvol");
+			goto reply;
+		}
+		kv_raw(&b, "ok");
+		usbhost_status(&b);
 		goto reply;
 	}
 	if (!strcmp(cmd, "watch")) {
@@ -447,15 +470,15 @@ static void timers(void)
 static void serve(int lfd)
 {
 	struct pollfd pfd[MAX_CLIENTS + 1];
-	long long tick_at = now_ms() + POWER_TICK_MS, jack_at = now_ms() + JACK_TICK_MS;
+	long long tick_at = now_ms() + POWER_TICK_MS, fast_at = now_ms() + FAST_TICK_MS;
 
 	for (;;) {
 		struct client *map[MAX_CLIENTS + 1];
 		long long now = now_ms(), wait = tick_at - now;
 		int n = 1;
 
-		if (jack_state() >= 0 && jack_at - now < wait)
-			wait = jack_at - now;
+		if (fast_at - now < wait)
+			wait = fast_at - now;
 		if (release_at && release_at - now < wait)
 			wait = release_at - now;
 		if (off_at && off_at - now < wait)
@@ -488,10 +511,15 @@ static void serve(int lfd)
 		if (pfd[0].revents & POLLIN)
 			accept_client(lfd);
 		timers();
-		if (now_ms() >= jack_at) {
+		if (now_ms() >= fast_at) {
 			if (jack_tick())
 				event_jack();
-			jack_at = now_ms() + JACK_TICK_MS;
+			if (usbhost_tick(now_ms())) {
+				event_usbdac();
+				power_tick();
+				event_bat();
+			}
+			fast_at = now_ms() + FAST_TICK_MS;
 		}
 		if (now_ms() >= tick_at) {
 			if (power_tick())
@@ -528,6 +556,7 @@ int main(void)
 	apply_spdif();
 	power_init();
 	jack_init();
+	usbhost_init(now_ms());
 	lfd = unix_listen(DISCD_SOCK, 0666);
 	if (lfd < 0) {
 		syslog(LOG_ERR, "socket: %m");

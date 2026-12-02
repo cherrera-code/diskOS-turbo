@@ -85,6 +85,7 @@ static void reply_state(struct lconn *c)
 	kv_str(&b, "title", app.mpd.cur.title);
 	kv_int(&b, "elapsed", mpd_elapsed_now());
 	kv_int(&b, "vol", app.sys.volume);
+	kv_int(&b, "out", app.sys.out);
 	kv_int(&b, "cover", cover_current() != NULL);
 	{
 		const struct lyr_found *l = lyrics_current();

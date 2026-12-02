@@ -75,11 +75,13 @@ const struct set_def set_defs[] = {
 	B("audio.dre", "0", "audio", "Dynamic range enhancement"),
 	B("audio.spdif", "0", "audio", "S/PDIF output (3.5 mm)"),
 	B("audio.pause_bt_loss", "1", "audio", "Pause when Bluetooth disconnects"),
+	B("audio.pause_usb_loss", "1", "audio", "Pause when USB DAC disconnects"),
 	B("audio.pause_jack_out", "1", "audio", "Pause when headphones unplugged"),
 
 	S("eq.dac", "", "", "Equalizer: headphones"),
 	S("eq.spdif", "", "", "Equalizer: S/PDIF"),
 	S("eq.bt", "", "", "Equalizer: Bluetooth"),
+	S("eq.usb", "", "", "Equalizer: USB DAC"),
 	B("eq.bt_per_device", "1", "", "Equalizer per Bluetooth device"),
 
 	E("lib.scan", "card", "manual=Manual|card=When the card changes|mount=On every mount", "library", "Scan library"),

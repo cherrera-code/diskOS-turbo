@@ -117,14 +117,14 @@ Lyrics are read from the card only (no internet). Synced lyrics win over plain t
 ## MPD
 
 - MPD listens on TCP port 6600 (`net.mpd`, optional password `net.mpd_password`) and on `/run/mpd.sock`. Any MPD client can control the player.
-- The volume is MPD's volume, so every client controls it. `audio.dac_range` (dB) and `audio.vol_max` map it to the DAC. The volume is kept per output and per Bluetooth device. With Bluetooth absolute volume, see below.
+- The volume is MPD's volume, so every client controls it. `audio.dac_range` (dB) and `audio.vol_max` map it to the DAC. The volume is kept per output, per Bluetooth device and per USB DAC. With Bluetooth absolute volume or a USB DAC's own volume control, MPD's volume stays at 100 % (see below).
 - On the player: `mpc -h /run/mpd.sock status`.
 
 ## Bluetooth headphones
 
 - On the player: Settings → Bluetooth → Devices. Search, pair, connect, disconnect, forget. Pairing also trusts and connects.
 - Pairing works only in the 35 s after you start it on the player.
-- When headphones connect, MPD switches to them. When they disconnect, playback pauses, so no sound comes from the jack unexpectedly (`audio.pause_bt_loss`; off: playback goes on through the DAC).
+- When headphones connect, MPD switches to them (not while a [USB DAC](#external-usb-dac) is connected). When they disconnect, playback pauses, so no sound comes from the jack unexpectedly (`audio.pause_bt_loss`; off: playback goes on through the DAC).
 - `bt.autoreconnect` (on by default): at Bluetooth start the player connects the first paired headphones that are on, BlueZ reconnects after a lost link, and discsys reconnects after a bluetoothd restart. Off: the player never connects by itself, but headphones can still connect to it. Changing it restarts bluetoothd, which drops the connection.
 - Headphone battery: in the status bar, on the lock screen and in the device list, with a warning at 20 %. Headphones send it over the hands-free link (HFP), so `bt.battery` (on by default) also opens an HFP link, never call audio. Turn it off for A2DP only.
 - Headphone buttons (AVRCP): play, pause, next and previous track.
@@ -187,22 +187,37 @@ Enter: Settings → System → USB storage…, USB DAC… or Bluetooth receiver�
 ## DAC and outputs
 
 - Unplugging the last headphone plug (3.5 mm or 4.4 mm) pauses playback (`audio.pause_jack_out`, on by default). Plugging it in again does not resume. Bluetooth is not affected.
-- `audio.balance`, `audio.filter`, `audio.dre`: DAC balance, digital filter and DRE. Switching output to Bluetooth powers the DAC down at once.
+- `audio.balance`, `audio.filter`, `audio.dre`: DAC balance, digital filter and DRE. Switching output to Bluetooth or a USB DAC powers the internal DAC down at once.
 - **S/PDIF:** `audio.spdif` sends coaxial S/PDIF out of the 3.5 mm jack instead of analog audio. Use a 3.5 mm to RCA coax cable to an external DAC. Unplug headphones first. The internal DAC is off, so the 4.4 mm jack is silent too. Output is 24-bit, 44.1–192 kHz (MPD resamples higher rates), at a fixed level: the volume does not change it. Changing the setting restarts MPD.
 - On the player, `discctl` talks to `discd`:
 
 ```
-discctl status | rate HZ | mute | unmute | release | vol 0..255|+|- | volpct 0..100 | off | reload | watch | battery | charge full|limit
+discctl status | rate HZ | mute | unmute | release | vol 0..255|+|- | volpct 0..100 | off | reload | watch | battery | charge full|limit | usbdac | usbvol 0..100
 ```
 
 - `discctl status` shows `jack=1` while any plug is in, and `jack35`/`jack44` per jack. `vol` is attenuation in 0.5 dB steps.
+
+## External USB DAC
+
+Plug a USB DAC (USB Audio Class 1 or 2, for example a USB-C dongle) into the USB-C port in Player mode. Not to be confused with [USB DAC mode](#modes), where the player is the DAC for a PC.
+
+- One or two seconds after it is plugged in, playback moves to it ("USB DAC: NAME" toast), and goes on if it was playing. Priority: USB DAC, then Bluetooth headphones, then the internal DAC.
+- Unplugging it pauses playback (`audio.pause_usb_loss`, on by default). Off: playback goes on through Bluetooth or the internal DAC.
+- Volume: the player's volume sets the DAC's own volume control, with the internal DAC's curve (`audio.vol_max`, `audio.dac_range`) and `audio.balance`; MPD's volume stays at 100 %. A DAC without a volume control in dB (at least 30 dB range) gets MPD's software volume ("software volume" in the toast). Each DAC keeps its own level (`vol.usb.<VID:PID>` in `state`).
+- MPD sends every file at its own rate and format if the DAC takes it. 16-bit files arrive as 24-bit (the same samples), since MPD's software volume stays in the chain.
+- The player powers the DAC from its battery and does not charge while it is connected. With a FiiO KA5: about 250 mA idle and 340 mA playing, against about 100 mA without it.
+- There is no USB serial shell while the DAC is connected; use SSH. After unplugging, a PC works as before (shell, charging).
+- A device that is not a sound card (or no sound card within 10 s) is refused: "USB device not supported", and the port stays off until it is unplugged.
+- Buttons on the DAC or its cable (standard USB media keys) control the player, also with the screen off. Volume moves by `audio.vol_step` and repeats while held (after `keys.long_ms`, every `keys.repeat_ms`). Play/pause: press twice for the next track, three times for the previous one (`keys.double_ms`). Next and previous as labeled; stop and mute pause (mute again resumes). A DAC that handles its volume buttons itself sends nothing.
+- EQ: the "USB DAC" row (`eq.usb`), see [Equalizer](#equalizer).
+- On the player: `discfw usb` (state, name, hardware volume), `discctl usbdac` (also the card and its volume control).
 - ALSA test: `aplay -D disc FILE.wav`, `speaker-test -D disc -c 2 -r 44100 -F S32_LE`.
 
 ## Equalizer
 
 Settings → Audio → Equalizer.
 
-- **Per output:** Headphones, S/PDIF and Bluetooth each get a preset or Off. With "Remember per headset" (`eq.bt_per_device`, on by default), the connected headset gets its own row. Its choice is stored by the headset's name and used whenever it connects. "Bluetooth default" covers headsets without their own choice. USB DAC mode uses the Headphones or S/PDIF preset; set it to Off for bit-perfect output.
+- **Per output:** Headphones, S/PDIF, USB DAC and Bluetooth each get a preset or Off. With "Remember per headset" (`eq.bt_per_device`, on by default), the connected headset gets its own row. Its choice is stored by the headset's name and used whenever it connects. "Bluetooth default" covers headsets without their own choice. USB DAC mode uses the Headphones or S/PDIF preset; set it to Off for bit-perfect output.
 - **AutoEQ presets:** download the "Parametric EQ" file for your headphones from [autoeq.app](https://autoeq.app/) (or the AutoEq repository). Copy it to the `EQ` folder on the card, directly or one folder deep (the layout of AutoEQ downloads). Any EqualizerAPO `ParametricEQ.txt` works: `Preamp:` plus `Filter N: ON PK|LSC|HSC|LPQ|HPQ Fc … Hz Gain … dB Q …`. `GraphicEQ.txt` files are skipped. Folders hides the `EQ` folder.
 - **My presets:** "Customize…" on an AutoEQ preset makes a copy you can edit. "New preset" starts flat. A preset has up to 20 parametric filters plus a 10-band graphic EQ on top (31.5 Hz–16 kHz, ±12 dB). So you can keep the AutoEQ correction and add your own bass or treble. Hold a preset to rename, duplicate or delete it.
 - **Editing:** tap + or −, hold to repeat. "Parametric" lists the filters: tap one to edit it, hold it to switch it off, duplicate or delete it. The curve shows the total response. The dim line is the parametric part alone. You hear changes at once.

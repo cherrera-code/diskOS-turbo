@@ -31,6 +31,7 @@ lv_obj_t *ui_text_button(lv_obj_t *parent, const char *text, lv_event_cb_t cb, v
 void ui_toast(const char *text);
 void ui_busy(const char *text);
 void ui_volume_overlay(void);
+const char *ui_out_symbol(void);
 void ui_shutdown_overlay(bool reboot);
 void lowbat_update(void);
 

@@ -140,8 +140,10 @@ static void status_text(const char *clock, bool mark, bool glyph, bool powered)
 		snprintf(bat, sizeof(bat), "%s%d%%", pre, app.bat.cap);
 	if (app.sys.bt_bat >= 0)
 		snprintf(bt, sizeof(bt), " " LV_SYMBOL_BLUETOOTH "%d%%", app.sys.bt_bat);
-	else if (app.sys.out_bt)
+	else if (app.sys.out == OUT_BT)
 		snprintf(bt, sizeof(bt), "  " LV_SYMBOL_BLUETOOTH);
+	if (app.sys.out == OUT_USB)
+		snprintf(bt + strlen(bt), sizeof(bt) - strlen(bt), "  " LV_SYMBOL_USB);
 	lv_label_set_text_fmt(status, "%s%s%s%s%s", clock, mark ? "?" : "", !clock[0] ? "" : app.sys.bt_bat >= 0 ? " " : "   ", bat, bt);
 	lv_obj_update_layout(status);
 }

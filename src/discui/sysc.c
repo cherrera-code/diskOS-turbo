@@ -153,13 +153,14 @@ static void on_line(struct lconn *c, char *line, void *arg)
 	(void)c;
 	(void)arg;
 	kv_word(line, 0, tag, sizeof(tag));
+	if ((!strcmp(tag, "!state") || !strcmp(tag, "!vol")) && kv_get(line, "out", v, sizeof(v)))
+		app.sys.out = !strcmp(v, "usb") ? OUT_USB : !strcmp(v, "bt") ? OUT_BT : OUT_DAC;
 	if (!strcmp(tag, "!ping")) {
 		sysc_send("pong %ld", kv_get_int(line, "n", 0));
 	} else if (!strcmp(tag, "!state")) {
 		parse_screen(line, "screen");
 		app.sys.volume = kv_get_int(line, "vol", 0);
-		kv_get(line, "out", v, sizeof(v));
-		app.sys.out_bt = !strcmp(v, "bt");
+		kv_get(line, "usbname", app.sys.usb_name, sizeof(app.sys.usb_name));
 		kv_get(line, "btdev", app.sys.bt_dev, sizeof(app.sys.bt_dev));
 		parse_bt(line, "btname", "btbat", "btcodec");
 		app.sys.usb = kv_get_int(line, "usb", 0);
@@ -172,8 +173,6 @@ static void on_line(struct lconn *c, char *line, void *arg)
 		parse_screen(line, "state");
 	} else if (!strcmp(tag, "!vol")) {
 		app.sys.volume = kv_get_int(line, "pct", 0);
-		kv_get(line, "out", v, sizeof(v));
-		app.sys.out_bt = !strcmp(v, "bt");
 		app_notify(EV_VOLUME);
 		kv_get(line, "src", v, sizeof(v));
 		if (!strcmp(v, "headset") || !strcmp(v, "phone"))
@@ -183,6 +182,9 @@ static void on_line(struct lconn *c, char *line, void *arg)
 	} else if (!strcmp(tag, "!bt")) {
 		kv_get(line, "dev", app.sys.bt_dev, sizeof(app.sys.bt_dev));
 		parse_bt(line, "name", "battery", "codec");
+		app_notify(EV_SYS);
+	} else if (!strcmp(tag, "!usbdac")) {
+		kv_get(line, "usbname", app.sys.usb_name, sizeof(app.sys.usb_name));
 		app_notify(EV_SYS);
 	} else if (!strcmp(tag, "!btrx")) {
 		parse_rx(line, "");

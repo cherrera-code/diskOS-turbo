@@ -50,11 +50,14 @@ struct mpdstate {
 	struct song cur;
 };
 
+enum out { OUT_DAC, OUT_BT, OUT_USB };
+
 struct sysstate {
 	bool connected;
 	bool screen_on, dimmed, locked;
 	int volume;
-	bool out_bt;
+	enum out out;
+	char usb_name[64];
 	char bt_dev[64];
 	char bt_name[64];
 	char bt_codec[16];

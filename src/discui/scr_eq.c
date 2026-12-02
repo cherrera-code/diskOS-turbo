@@ -9,7 +9,7 @@
 #include <string.h>
 #include <unistd.h>
 
-enum orow { O_DAC, O_SPDIF, O_BT, O_BTDEV, O_PER_DEVICE, O_PRESETS };
+enum orow { O_DAC, O_SPDIF, O_USB, O_BT, O_BTDEV, O_PER_DEVICE, O_PRESETS };
 
 struct btstatus {
 	char name[64], dev[EQ_ID_MAX];
@@ -60,19 +60,21 @@ static void preset_label(const char *id, char *out, size_t len)
 
 static const char *active_output(void)
 {
-	return app.sys.out_bt ? "bt" : set_get_bool("audio.spdif") ? "spdif" : "dac";
+	return app.sys.out == OUT_BT ? "bt" : app.sys.out == OUT_USB ? "usb" : set_get_bool("audio.spdif") ? "spdif" : "dac";
 }
 
 const char *eq_active_summary(char *buf, size_t len)
 {
 	const char *out = active_output();
 	struct btstatus bt;
+	char key[16];
 
 	if (!strcmp(out, "bt")) {
 		bt_status(&bt);
 		preset_label(bt.set ? bt.dev : set_get("eq.bt"), buf, len);
 	} else {
-		preset_label(set_get(!strcmp(out, "dac") ? "eq.dac" : "eq.spdif"), buf, len);
+		snprintf(key, sizeof(key), "eq.%s", out);
+		preset_label(set_get(key), buf, len);
 	}
 	return buf;
 }
@@ -89,6 +91,7 @@ static void build(struct outs *o)
 	o->n = 0;
 	o->rows[o->n++] = O_DAC;
 	o->rows[o->n++] = O_SPDIF;
+	o->rows[o->n++] = O_USB;
 	o->rows[o->n++] = O_BT;
 	if (o->bt.name[0])
 		o->rows[o->n++] = O_BTDEV;
@@ -116,6 +119,11 @@ static void outs_row(void *ctx, int idx, struct vrow *r)
 		snprintf(r->text, sizeof(r->text), "S/PDIF");
 		preset_label(set_get("eq.spdif"), r->sub, sizeof(r->sub));
 		r->active = !strcmp(act, "spdif");
+		break;
+	case O_USB:
+		snprintf(r->text, sizeof(r->text), "USB DAC");
+		preset_label(set_get("eq.usb"), r->sub, sizeof(r->sub));
+		r->active = !strcmp(act, "usb");
 		break;
 	case O_BT:
 		snprintf(r->text, sizeof(r->text), "%s", o->bt.name[0] ? "Bluetooth default" : "Bluetooth");
@@ -197,14 +205,15 @@ static void pick(struct outs *o, const char *title, const char *cur, bool with_d
 
 static void outs_click(void *ctx, int idx)
 {
-	static const char *const keys[] = { [O_DAC] = "eq.dac", [O_SPDIF] = "eq.spdif", [O_BT] = "eq.bt" };
-	static const char *const titles[] = { [O_DAC] = "Headphones", [O_SPDIF] = "S/PDIF", [O_BT] = "Bluetooth" };
+	static const char *const keys[] = { [O_DAC] = "eq.dac", [O_SPDIF] = "eq.spdif", [O_USB] = "eq.usb", [O_BT] = "eq.bt" };
+	static const char *const titles[] = { [O_DAC] = "Headphones", [O_SPDIF] = "S/PDIF", [O_USB] = "USB DAC", [O_BT] = "Bluetooth" };
 	struct outs *o = ctx;
 	enum orow r = o->rows[idx];
 
 	switch (r) {
 	case O_DAC:
 	case O_SPDIF:
+	case O_USB:
 	case O_BT:
 		o->pick_key = keys[r];
 		pick(o, titles[r], set_get(keys[r]), false, output_picked);

@@ -89,7 +89,8 @@ static void snapshot(struct client *cl, const char *tag)
 	kv_str(&b, "screen", sys.screen == SCR_ON ? "on" : sys.screen == SCR_DIM ? "dim" : "off");
 	kv_int(&b, "locked", sys.locked);
 	kv_int(&b, "vol", sys.volume);
-	kv_str(&b, "out", sys.output == OUT_BT ? "bt" : "dac");
+	kv_str(&b, "out", output_name(sys.output));
+	output_usb_fields(&b);
 	kv_str(&b, "btdev", sys.bt_dev);
 	kv_str(&b, "btname", sys.bt_name);
 	kv_int(&b, "btbat", sys.bt_bat);
@@ -289,6 +290,17 @@ static void handle(struct client *cl, char *line)
 			err(cl, e);
 		else
 			ok(cl);
+	} else if (!strcmp(cmd, "usb")) {
+		char e[96] = "";
+		struct kvbuf out;
+		kv_init(&out);
+		if (output_command(a1, a2, &out, e, sizeof(e))) {
+			err(cl, e);
+		} else {
+			lc_puts(&cl->c, out.s ? out.s : "");
+			ok(cl);
+		}
+		kv_free(&out);
 	} else if (!strcmp(cmd, "uac")) {
 		mode_uac(kv_get_int(line, "rate", 0));
 		ok(cl);

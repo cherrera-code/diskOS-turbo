@@ -93,6 +93,13 @@ audio_output {
 	mixer_type "software"
 	enabled "no"
 }
+audio_output {
+	type "alsa"
+	name "USB"
+	device "disc_usb"
+	mixer_type "software"
+	enabled "no"
+}
 CONF
 } > $C.new && mv -f $C.new $C
 

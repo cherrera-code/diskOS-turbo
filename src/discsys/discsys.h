@@ -6,7 +6,7 @@
 
 enum play_state { PS_UNKNOWN, PS_STOP, PS_PLAY, PS_PAUSE };
 enum screen_state { SCR_ON, SCR_DIM, SCR_OFF };
-enum output { OUT_DAC, OUT_BT };
+enum output { OUT_DAC, OUT_BT, OUT_USB };
 enum boot_mode { MODE_PLAYER, MODE_STORAGE, MODE_USBDAC, MODE_BTRX };
 
 struct bat {
@@ -14,6 +14,11 @@ struct bat {
 	int cap, mv, ma, temp;
 	bool skip;
 	char state[16], vbus[16], stage[16];
+};
+
+struct usbdac {
+	char state[16], id[16], name[64];
+	bool hw;
 };
 
 struct rx {
@@ -40,6 +45,7 @@ struct sys {
 	char bt_name[64];
 	char bt_codec[16];
 	int bt_bat;
+	struct usbdac usbdac;
 	int sleep_left_s;
 	bool shutting_down;
 	gint64 last_activity;
@@ -81,7 +87,6 @@ void mpdc_report(const char *what);
 void mpdc_refresh(void);
 void mpdc_apply_order(void);
 void mpdc_apply_replaygain(void);
-int mpdc_output_id(const char *name);
 
 void library_init(void);
 void library_on_mpd(void);
@@ -95,6 +100,8 @@ int bt_command(const char *verb, const char *mac, const char *arg, struct kvbuf 
 bool bt_abs_ready(void);
 bool bt_busy(void);
 bool bt_rx_playing(void);
+bool bt_sink_ready(void);
+bool bt_switching(void);
 void bt_rx_action(const char *a);
 int bt_abs_level(void);
 void bt_abs_set(int level);
@@ -102,6 +109,16 @@ int wifi_command(const char *verb, const char *ssid, const char *pass, bool hidd
 void wifi_psk(const char *pass, const char *ssid, char out[65]);
 int hw_request(const char *cmd, char *reply, size_t len);
 void hw_volpct(int pct);
+void hw_usbvol(int pct);
+
+void output_init(void);
+void output_update(void);
+void output_on_play(enum play_state prev, bool err);
+void output_usb_event(const char *line);
+void output_usb_fields(struct kvbuf *b);
+void usbkeys_update(void);
+int output_command(const char *verb, const char *arg, struct kvbuf *out, char *err, size_t errlen);
+const char *output_name(enum output o);
 
 void mode_init(void);
 const char *mode_name(void);
@@ -117,7 +134,7 @@ void volume_on_mixer(int pct);
 void volume_step(int delta);
 void volume_set(int pct);
 void volume_output_changed(void);
-void volume_headset_changed(void);
+void volume_device_changed(enum output o);
 void volume_abs_sync(void);
 void volume_abs_done(int err);
 void volume_on_headset(int level);

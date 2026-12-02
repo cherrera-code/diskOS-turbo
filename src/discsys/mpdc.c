@@ -61,24 +61,6 @@ void mpdc_report(const char *what)
 		logmsg(LOG_WARNING, "mpd %s: %s", what, mpd_connection_get_error_message(cmd));
 }
 
-int mpdc_output_id(const char *name)
-{
-	struct mpd_connection *c = mpdc();
-	struct mpd_output *o;
-	int id = -1;
-
-	if (!c || !mpd_send_outputs(c))
-		return -1;
-	while ((o = mpd_recv_output(c))) {
-		if (!strcmp(mpd_output_get_name(o), name))
-			id = mpd_output_get_id(o);
-		mpd_output_free(o);
-	}
-	mpd_response_finish(c);
-	mpdc_report("outputs");
-	return id;
-}
-
 void mpdc_refresh(void)
 {
 	struct mpd_connection *c = mpdc();
@@ -103,10 +85,12 @@ void mpdc_refresh(void)
 		sys.play = PS_UNKNOWN;
 	}
 	int vol = mpd_status_get_volume(s);
+	bool err = mpd_status_get_error(s) != NULL;
 	mpd_status_free(s);
 	if (vol >= 0 && vol != sys.volume && sys.outputs_enabled == 1)
 		volume_on_mixer(vol);
 	if (prev != sys.play) {
+		output_on_play(prev, err);
 		power_on_play_state();
 		bt_play_state();
 	}
@@ -181,8 +165,10 @@ static gboolean on_idle(gint fd, GIOCondition cond, gpointer data)
 	ev = mpd_recv_idle(idle, false);
 	if (!ev && mpd_connection_get_error(idle) != MPD_ERROR_SUCCESS)
 		goto lost;
-	if (ev & MPD_IDLE_OUTPUT)
+	if (ev & MPD_IDLE_OUTPUT) {
 		volume_output_changed();
+		output_update();
+	}
 	if (ev & (MPD_IDLE_PLAYER | MPD_IDLE_MIXER | MPD_IDLE_OPTIONS))
 		mpdc_refresh();
 	if (!mpd_send_idle_mask(idle, IDLE_MASK))
@@ -216,6 +202,7 @@ static gboolean try_connect(gpointer data)
 	volume_output_changed();
 	volume_on_mpd_connect();
 	mpdc_refresh();
+	output_update();
 	return G_SOURCE_REMOVE;
 }
 

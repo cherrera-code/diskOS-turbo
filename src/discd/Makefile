@@ -5,8 +5,8 @@ DESTDIR ?=
 
 all: discd discctl discreset discflash discuac libdisc_hook.so libasound_module_pcm_disc_eq.so
 
-discd: discd.c power.c power.h jack.c jack.h cs43131_ioctl.h
-	$(CC) $(CFLAGS) -o $@ discd.c power.c jack.c $(LDFLAGS) -ldisc
+discd: discd.c power.c power.h jack.c jack.h usbhost.c usbhost.h cs43131_ioctl.h
+	$(CC) $(CFLAGS) -o $@ discd.c power.c jack.c usbhost.c $(LDFLAGS) -ldisc -lasound
 
 discctl: discctl.c
 	$(CC) $(CFLAGS) -o $@ $< $(LDFLAGS) -ldisc

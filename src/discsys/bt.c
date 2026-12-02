@@ -365,7 +365,8 @@ static void headset_set(const char *mac, const char *name, int bat)
 		snprintf(sys.bt_dev, sizeof(sys.bt_dev), "%s", mac);
 		a2dp.tried[0] = 0;
 		a2dp.tries = 0;
-		volume_headset_changed();
+		volume_device_changed(OUT_BT);
+		output_update();
 	}
 	if (!renamed && bat == sys.bt_bat && !strcmp(codec, sys.bt_codec))
 		return;
@@ -487,6 +488,7 @@ static void select_done(GObject *src, GAsyncResult *res, gpointer data)
 		return;
 	}
 	a2dp.switching = false;
+	output_update();
 	if (e) {
 		const char *m = strrchr(e->message, ':');
 		logmsg(LOG_WARNING, "bluetooth: codec %s: %s", a2dp.tried, e->message);
@@ -521,7 +523,7 @@ static void codec_sync(void)
 	logmsg(LOG_INFO, "bluetooth: codec %s -> %s", a2dp.codec, want);
 	snprintf(a2dp.tried, sizeof(a2dp.tried), "%s", want);
 	a2dp.tries++;
-	if (sys.play == PS_PLAY && (c = mpdc())) {
+	if (sys.play == PS_PLAY && sys.output == OUT_BT && (c = mpdc())) {
 		if (!mpd_run_pause(c, true))
 			mpdc_report("pause");
 		else if (!resume_src)
@@ -581,6 +583,7 @@ static void pcm_seen(GDBusObject *o)
 		g_dbus_proxy_call(p, "GetCodecs", NULL, G_DBUS_CALL_FLAGS_NONE, 5000, NULL, codecs_done, NULL);
 	g_object_unref(p);
 	schedule_update();
+	output_update();
 }
 
 static void ba_added(GDBusObjectManager *m, GDBusObject *o, gpointer data)
@@ -599,6 +602,7 @@ static void ba_removed(GDBusObjectManager *m, GDBusObject *o, gpointer data)
 	a2dp.path[0] = a2dp.codec[0] = a2dp.codecs[0] = 0;
 	a2dp.rate = 0;
 	schedule_update();
+	output_update();
 }
 
 static void ba_props(GDBusObjectManagerClient *m, GDBusObjectProxy *o, GDBusProxy *p, GVariant *changed,
@@ -1166,6 +1170,26 @@ static void abs_set_done(GObject *src, GAsyncResult *res, gpointer data)
 	volume_abs_done(err);
 }
 
+bool bt_sink_ready(void)
+{
+	return !rx() && a2dp.path[0];
+}
+
+bool bt_switching(void)
+{
+	return a2dp.switching;
+}
+
+static void fake_link(bool up)
+{
+	if (up)
+		snprintf(a2dp.path, sizeof(a2dp.path), "/fake");
+	else
+		a2dp.path[0] = 0;
+	headset_set(up ? FAKE_MAC : "", up ? "Fake headset" : "", up ? 60 : -1);
+	output_update();
+}
+
 bool bt_abs_ready(void)
 {
 	return sys.fake_hw ? sys.bt_dev[0] != 0 : tr.ready;
@@ -1433,6 +1457,10 @@ int bt_command(const char *verb, const char *mac, const char *arg, struct kvbuf 
 			return -1;
 		}
 		rx_visible(!mac || strcmp(mac, "off"));
+		return 0;
+	}
+	if (sys.fake_hw && !rx() && (!strcmp(verb, "connect") || !strcmp(verb, "disconnect"))) {
+		fake_link(verb[0] == 'c');
 		return 0;
 	}
 	if (!om || !(a = adapter())) {

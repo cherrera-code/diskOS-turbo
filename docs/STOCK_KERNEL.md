@@ -6,7 +6,7 @@ discfw runs on FiiO's Linux 4.4.94 kernel from firmware V2.57 (`xImage`, SHA-256
 
 - `4.4.94 SMP PREEMPT`, HZ = 100, built with Ingenic's toolchain (gcc 7.2). Module vermagic `4.4.94 SMP preempt mod_unload MIPS32_R2 32BIT`, no module versions.
 - No swap (so no zram), no kexec, no initrd, no IPv6, no cpufreq, no cpuidle.
-- Built in: squashfs (LZO), UBIFS, FiiO's exFAT driver, vfat, configfs USB gadget (ACM, mass storage, UAC2), Bluetooth (`btbcm`, `hci_uart`), `cfg80211`.
+- Built in: squashfs (LZO), UBIFS, FiiO's exFAT driver, vfat, configfs USB gadget (ACM, mass storage, UAC2), USB host with `snd-usb-audio`, Bluetooth (`btbcm`, `hci_uart`), `cfg80211`.
 - CPU clock: user space can change the CPCCR divider through `/dev/mem` (timekeeping runs on the separate 24 MHz OST), but it saves nothing. Measured on battery (Wi-Fi on, screen off): the same current idle and playing at every clock from 200 to 1200 MHz. discfw leaves the CPU at 1.2 GHz.
 - RTC (32.768 kHz crystal): it keeps counting while the player is off and holds Unix time in UTC. FiiO's driver initializes it on the first open of `/dev/rtc0`. It resets it to 2020-03-01 unless its marker (`HSPR` = `RTCV`) and divider are set. Like stock, discfw reads it at boot (`hwclock -s`) and writes it after an NTP sync and at shutdown.
 - Kernel messages go to UART3 (`ttyS3`, 115200 baud). The kernel restarts 10 seconds after a panic.
@@ -94,12 +94,12 @@ Rules (`discd` follows them):
 | `_IO('I',0x2a)` | `REG02=0x21` (600 mA) |
 | `_IO('I',0x2c)` | USB host power (OTG boost), PB27 = 1 |
 
-Both `0x28` and `0x29` write `REG00=0x37`: a 2.4 A input limit on any power source. So discd does not use them. It reads and writes the registers directly over `/dev/i2c-2` (address 0x1a, `I2C_SLAVE_FORCE`; FiiO's driver stays bound). Datasheet: [SGM41513 (SG Micro)](https://www.sg-micro.com/rect/assets/58a4fe4d-da1d-49a3-b312-5664211d9016/SGM41513_SGM41513A_SGM41513D.pdf).
+Both `0x28` and `0x29` write `REG00=0x37`: a 2.4 A input limit on any power source. So discd does not use them for charging; it uses `0x29` only to turn the boost off after a USB device leaves (nothing is plugged in then, and the next plug-in sets the limit again: `REG00=0x24` on a PC port). It reads and writes the registers directly over `/dev/i2c-2` (address 0x1a, `I2C_SLAVE_FORCE`; FiiO's driver stays bound). Datasheet: [SGM41513 (SG Micro)](https://www.sg-micro.com/rect/assets/58a4fe4d-da1d-49a3-b312-5664211d9016/SGM41513_SGM41513A_SGM41513D.pdf).
 
 | Register | Meaning |
 |---|---|
 | `REG00` | input current limit, 100 mA + 100 mA × n. The charger sets it on plug-in (`0x24` = 500 mA on a PC port). |
-| `REG01` | bit 4 `CHG_CONFIG`: 1 = charge. `0x16` = on, `0x06` = off. |
+| `REG01` | bit 5 `OTG_CONFIG`: 1 = 5 V boost (USB host power). Bit 4 `CHG_CONFIG`: 1 = charge. `0x16` = on, `0x06` = off. |
 | `REG02` | charge current, from a table: `0x2D` = 1320 mA (stock), `0x21` = 600 mA. |
 | `REG04` | charge end voltage. `0x78` = special code 4.350 V (stock). Otherwise 3.856 V + 32 mV × n in bits 7:3. |
 | `REG05` | `0x8F`: I2C watchdog off (so written bits stay), termination on, safety timer 16 h. |
@@ -113,6 +113,7 @@ discd's charge control, every 5 s (`src/discd/power.c`):
 - Charging stops at `battery.limit` %. While the player stays plugged in, it starts again when the charge falls by `battery.resume_drop` %. On plug-in, it charges if the battery is below the limit.
 - `battery.current` selects 1.3 A or 0.6 A. `battery.temp_max` stops charging above that battery temperature (3 °C hysteresis).
 - On battery, discd always turns charging back on. So a dead discd never blocks charging. When the player is off, the stock driver's settings apply.
+- While the boost is on (`REG01` bit 5), discd changes nothing and reports the battery as not powered.
 
 ## Fuel gauge: CW2217
 
@@ -123,6 +124,14 @@ The battery current is in register 0x0E: signed 16-bit, big-endian, negative whi
 ## USB-C: AW35615
 
 The kernel has a full Type-C and PD stack with sysfs files in `/sys/bus/i2c/devices/2-0022/control/`. `typec_state` is safe to read (`4 AttachedSink` on a PC port). **Trap:** just *reading* `control/reinitialize` re-initializes the chip. Never read every file in that directory (for example with `grep -r`).
+
+## USB host
+
+- Role: `/sys/class/usb_role/13500000.otg_new-role-switch/role` (`none`, `host`, `device`). The ACM gadget can stay bound; a device enumerates about 0.1 s after `host` is written.
+- The AW35615 is dual-role with Try.SNK (`port_type drp`, `sink_pref 1`). A USB-C sink goes `2 Unattached` → `9 TrySink` → `6 AttachedSource` in about 0.5 s, and the kernel turns the charger's boost on by itself (`REG00=0x0B`, `REG01=0x26`, `REG08` power source 111, PB27 = 1). The role stays `device`.
+- **Bug:** the kernel never turns the boost off. After the device is unplugged (`2 Unattached`), 5 V stays on the port. `_IO('I',0x29)` turns it off (`REG01=0x16`, PB27 = 0); a PC plugged in afterwards is detected as usual.
+- `snd-usb-audio` is built in (UAC1 and UAC2). The card id can be renamed: `printf DiscUSB > /sys/class/sound/cardN/id` (no newline; `/proc/asound/DiscUSB` follows). Unplugging during playback ends the stream with `ENODEV`; the card and its index go away once the last client closes it.
+- Measured with a FiiO KA5 (2972:0055; UAC2 asynchronous, 44.1–768 kHz, S16_LE, S24_3LE, S32_LE; mixer `PCM` −63.5–0 dB with a switch): every rate plays clean. At 768 kHz about 3 % CPU and 8,000 `otg` interrupts per second. Battery current about 250 mA idle with the DAC powered, 340 mA playing, 100 mA after the boost goes off.
 
 ## Screen, touch, backlight
 

@@ -9,6 +9,7 @@
 
 #define DAC_DEFAULT 50
 #define BT_DEFAULT 50
+#define USB_DEFAULT 50
 #define AVRCP_MAX 127
 #define ECHO_MS 1000
 #define RESTORE_MS 2000
@@ -27,6 +28,8 @@ static void state_key(char *key, size_t len)
 		snprintf(key, len, "vol.btrx");
 	else if (sys.output == OUT_BT)
 		snprintf(key, len, "vol.bt.%s", sys.bt_dev[0] ? sys.bt_dev : "any");
+	else if (sys.output == OUT_USB)
+		snprintf(key, len, "vol.usb.%s", sys.usbdac.id[0] ? sys.usbdac.id : "any");
 	else
 		snprintf(key, len, "vol.dac");
 }
@@ -36,7 +39,7 @@ static int stored(void)
 	char key[48];
 
 	state_key(key, sizeof(key));
-	return state_get_int(key, sys.output == OUT_BT ? BT_DEFAULT : DAC_DEFAULT);
+	return state_get_int(key, sys.output == OUT_BT ? BT_DEFAULT : sys.output == OUT_USB ? USB_DEFAULT : DAC_DEFAULT);
 }
 
 static int clamp_pct(int v)
@@ -56,18 +59,20 @@ static int from_avrcp(int level)
 
 static bool pinned(void)
 {
-	return av.active && av.verified;
+	return sys.output == OUT_USB ? sys.usbdac.hw : av.active && av.verified;
 }
 
 static void apply_hw(void)
 {
 	if (sys.output == OUT_DAC)
 		hw_volpct(sys.volume);
+	else if (sys.output == OUT_USB && sys.usbdac.hw)
+		hw_usbvol(sys.volume);
 }
 
 static void park_dac(void)
 {
-	if (sys.output == OUT_BT && !sys.fake_hw && hw_request("off", NULL, 0))
+	if (sys.output != OUT_DAC && !sys.fake_hw && hw_request("off", NULL, 0))
 		logmsg(LOG_WARNING, "discd off failed");
 }
 
@@ -78,7 +83,7 @@ static void announce(const char *src)
 	kv_init(&b);
 	kv_raw(&b, "!vol");
 	kv_int(&b, "pct", sys.volume);
-	kv_str(&b, "out", sys.output == OUT_BT ? "bt" : "dac");
+	kv_str(&b, "out", output_name(sys.output));
 	if (src)
 		kv_str(&b, "src", src);
 	ev_kv(&b);
@@ -313,12 +318,13 @@ void volume_step(int delta)
 	volume_set(sys.volume + delta);
 }
 
-void volume_headset_changed(void)
+void volume_device_changed(enum output o)
 {
-	if (sys.output != OUT_BT)
+	if (sys.output != o)
 		return;
 	sys.volume = stored();
 	push_to_mpd();
+	apply_hw();
 	announce(NULL);
 }
 
@@ -336,6 +342,8 @@ void volume_output_changed(void)
 			enabled++;
 			if (!strcmp(mpd_output_get_name(o), "BT"))
 				out = OUT_BT;
+			else if (!strcmp(mpd_output_get_name(o), "USB"))
+				out = OUT_USB;
 		}
 		mpd_output_free(o);
 	}

@@ -1,0 +1,162 @@
+#!/bin/sh
+# Output routing test on the host: a real MPD with null outputs named like the player's (DAC, BT, USB) and
+# discsys --fake-hw, driven through the discfw CLI. Covers priority USB > BT > DAC, pause or resume on USB and
+# Bluetooth loss (audio.pause_usb_loss, audio.pause_bt_loss), hardware volume pinning MPD at 100, the software
+# volume fallback with a per-device level, and MPD restoring an output that is gone. Needs mpd, mpc, ffmpeg.
+# Usage: scripts/host-outputtest
+set -e
+TOP=$(cd "$(dirname "$0")/.." && pwd)
+B=$TOP/output/host-discfw/src/discsys
+[ -x "$B/discsys" ] || "$TOP/scripts/host-build" discsys >/dev/null
+W=$(mktemp -d)
+R=$(mktemp -d -p "${XDG_RUNTIME_DIR:-/tmp}" dot.XXXX)
+pass=0
+fail=0
+syspid=
+
+cleanup() {
+	[ -n "$syspid" ] && kill "$syspid" 2>/dev/null
+	mpd --kill "$W/mpd.conf" 2>/dev/null || true
+	rm -rf "$W" "$R"
+}
+trap cleanup EXIT INT TERM
+
+export DISC_RUN_DIR=$R DISC_DATA_DIR=$W/data ASAN_OPTIONS=detect_leaks=0
+m() { mpc -q -h "$R/mpd.sock" "$@"; }
+enabled() { mpc -h "$R/mpd.sock" outputs | sed -n 's/^Output [0-9]* (\(.*\)) is enabled$/\1/p' | tr '\n' ' ' | sed 's/ $//'; }
+state() { mpc -h "$R/mpd.sock" status | sed -n 's/^\[\([a-z]*\)\].*/\1/p'; }
+mvol() { mpc -h "$R/mpd.sock" volume | sed 's/[^0-9]//g'; }
+out() { "$B/discfw" state | grep -o ' out=[a-z]*' | cut -d= -f2; }
+d() { "$B/discfw" "$@" > /dev/null; }
+check() {
+	if [ "$2" = "$3" ]; then
+		pass=$((pass + 1))
+		echo "PASS $1"
+	else
+		fail=$((fail + 1))
+		echo "FAIL $1"
+		echo "  got:  $2"
+		echo "  want: $3"
+	fi
+}
+until_eq() {
+	i=0
+	while [ "$($1)" != "$2" ] && [ $i -lt 40 ]; do
+		sleep 0.1
+		i=$((i + 1))
+	done
+	check "$3" "$($1)" "$2"
+}
+
+mkdir -p "$W/music" "$W/data/mpd/playlists"
+ffmpeg -nostdin -loglevel error -f lavfi -i "sine=frequency=440:duration=600" -ac 2 -c:a flac "$W/music/tone.flac"
+cat > "$W/mpd.conf" <<EOF
+music_directory "$W/music"
+playlist_directory "$W/data/mpd/playlists"
+state_file "$W/data/mpd/state"
+database {
+	plugin "simple"
+	path "$W/data/mpd/database"
+	compress "no"
+}
+pid_file "$R/mpd.pid"
+bind_to_address "$R/mpd.sock"
+log_file "$W/mpd.log"
+auto_update "no"
+audio_output {
+	type "null"
+	name "DAC"
+	mixer_type "null"
+	sync "yes"
+}
+audio_output {
+	type "null"
+	name "BT"
+	mixer_type "software"
+	sync "yes"
+	enabled "no"
+}
+audio_output {
+	type "null"
+	name "USB"
+	mixer_type "software"
+	sync "yes"
+	enabled "no"
+}
+EOF
+mpd "$W/mpd.conf" 2>/dev/null
+m update --wait
+m add tone.flac
+: > "$W/data/settings"
+"$B/discsys" --fake-hw > "$W/discsys.log" 2>&1 &
+syspid=$!
+i=0
+while [ ! -S "$R/discsys.sock" ] && [ $i -lt 40 ]; do
+	sleep 0.25
+	i=$((i + 1))
+done
+
+until_eq enabled BT "fake headset at start: BT"
+until_eq out bt "discsys output bt"
+
+m play
+d usb attach hw
+until_eq enabled USB "USB DAC attached: USB only"
+until_eq out usb "discsys output usb"
+until_eq state playing "kept playing across the switch"
+until_eq mvol 100 "hardware volume pins MPD at 100"
+d vol 37
+sleep 0.3
+check "volume 37 leaves MPD at 100" "$(mvol)" 100
+
+"$B/discfw" watch > "$W/watch.log" 2>&1 &
+watchpid=$!
+sleep 0.3
+d usb detach
+until_eq enabled BT "USB unplugged: back on BT"
+until_eq state paused "USB loss pauses (audio.pause_usb_loss=1)"
+kill "$watchpid"
+check "no volume event for the gone DAC" "$(grep -c '^!vol .*out=usb' "$W/watch.log")" 0
+
+d set audio.pause_usb_loss 0
+d usb attach
+until_eq enabled USB "USB DAC (software volume) attached"
+until_eq mvol 37 "software volume uses the stored level"
+m play
+until_eq state playing "playing on USB"
+d usb detach
+until_eq enabled BT "USB unplugged again: BT"
+until_eq state playing "USB loss keeps playing (audio.pause_usb_loss=0)"
+
+d bt disconnect
+until_eq enabled DAC "headset gone: DAC"
+until_eq state paused "BT loss pauses (audio.pause_bt_loss=1)"
+d set audio.pause_bt_loss 0
+d bt connect
+until_eq enabled BT "headset back: BT"
+m play
+until_eq state playing "playing on BT"
+d bt disconnect
+until_eq enabled DAC "headset gone again: DAC"
+until_eq state playing "BT loss keeps playing (audio.pause_bt_loss=0)"
+
+d usb attach hw
+until_eq enabled USB "USB over DAC"
+m pause
+mpd --kill "$W/mpd.conf"
+sleep 0.5
+d usb detach
+mpd "$W/mpd.conf" 2>/dev/null
+until_eq enabled DAC "MPD restored USB while it is gone: DAC"
+until_eq out dac "discsys output dac"
+
+kill "$syspid"
+wait "$syspid" 2>/dev/null || true
+syspid=
+if grep -q -E "AddressSanitizer|runtime error" "$W/discsys.log"; then
+	fail=$((fail + 1))
+	echo "FAIL sanitizer"
+	grep -E -A5 "AddressSanitizer|runtime error" "$W/discsys.log" | head -20
+fi
+echo "$pass passed, $fail failed"
+[ "$fail" -eq 0 ]
