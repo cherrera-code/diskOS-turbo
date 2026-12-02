@@ -1,13 +1,17 @@
 # Debian 11 (glibc 2.31, from archive.debian.org since its end of life) with static libxcb/libxkbcommon for
-# scripts/build-linux. libxcb is built without libXdmcp (Debian's libXdmcp.a needs libbsd).
+# scripts/build-linux. libXau, libxcb and libxkbcommon are built here without the stack protector (Debian's libXau.a
+# references __stack_chk_guard from ld-linux on aarch64) and libxcb without libXdmcp (Debian's libXdmcp.a needs libbsd).
 FROM debian:bullseye
 RUN printf 'deb http://archive.debian.org/debian bullseye main\ndeb http://archive.debian.org/debian-security bullseye-security main\n' > /etc/apt/sources.list && rm -f /etc/apt/sources.list.d/*
-RUN apt-get -o Acquire::Check-Valid-Until=false update && apt-get install -y --no-install-recommends ca-certificates curl xz-utils build-essential pkg-config git python3 meson ninja-build bison autoconf automake libtool libxau-dev x11proto-dev binutils && rm -rf /var/lib/apt/lists/*
+RUN apt-get -o Acquire::Check-Valid-Until=false update && apt-get install -y --no-install-recommends ca-certificates curl xz-utils build-essential pkg-config git python3 meson ninja-build bison autoconf automake libtool x11proto-dev binutils && rm -rf /var/lib/apt/lists/*
 RUN curl -fsSL https://xorg.freedesktop.org/archive/individual/proto/xcb-proto-1.17.0.tar.xz | tar -xJ -C /tmp && cd /tmp/xcb-proto-1.17.0 && ./configure --prefix=/opt/x && make install
-RUN curl -fsSL https://xorg.freedesktop.org/archive/individual/lib/libxcb-1.17.0.tar.xz | tar -xJ -C /tmp && cd /tmp/libxcb-1.17.0 && PKG_CONFIG_PATH=/opt/x/lib/pkgconfig:/opt/x/share/pkgconfig ./configure --prefix=/opt/x --enable-static --disable-shared --with-pic --enable-xkb --disable-devel-docs --without-doxygen && make -j"$(nproc)" install && cp "/usr/lib/$(gcc -print-multiarch)/libXau.a" /opt/x/lib/
+ENV CFLAGS="-O2 -fno-stack-protector"
+RUN curl -fsSL https://xorg.freedesktop.org/archive/individual/lib/libXau-1.0.12.tar.xz | tar -xJ -C /tmp && cd /tmp/libXau-1.0.12 && ./configure --prefix=/opt/x --enable-static --disable-shared --with-pic && make -j"$(nproc)" install
+RUN curl -fsSL https://xorg.freedesktop.org/archive/individual/lib/libxcb-1.17.0.tar.xz | tar -xJ -C /tmp && cd /tmp/libxcb-1.17.0 && PKG_CONFIG_PATH=/opt/x/lib/pkgconfig:/opt/x/share/pkgconfig ./configure --prefix=/opt/x --enable-static --disable-shared --with-pic --enable-xkb --disable-devel-docs --without-doxygen && make -j"$(nproc)" install
 RUN curl -fsSL https://xkbcommon.org/download/libxkbcommon-1.7.0.tar.xz | tar -xJ -C /tmp && cd /tmp/libxkbcommon-1.7.0 && PKG_CONFIG_PATH=/opt/x/lib/pkgconfig meson setup build --prefix=/opt/x --libdir=lib -Ddefault_library=static -Denable-x11=true -Denable-wayland=false -Denable-docs=false -Denable-tools=false -Denable-xkbregistry=false -Denable-bash-completion=false -Dxkb-config-root=/usr/share/X11/xkb -Dx-locale-root=/usr/share/X11/locale && ninja -C build libxkbcommon.a libxkbcommon-x11.a && meson install -C build --no-rebuild
 RUN curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
 ENV PATH=/root/.cargo/bin:$PATH
 ENV RUST_FONTCONFIG_DLOPEN=on
+ENV CFLAGS=
 ENV PKG_CONFIG_PATH=/opt/x/lib/pkgconfig
 ENV RUSTFLAGS="-L native=/opt/x/lib -C link-arg=-L/opt/x/lib -C link-arg=-lxkbcommon-x11 -C link-arg=-lxkbcommon -C link-arg=-lxcb-xkb -C link-arg=-lxcb -C link-arg=-lXau"
