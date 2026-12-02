@@ -256,6 +256,11 @@ struct pl {
 	int n_presets;
 };
 
+static bool pl_is_current(const struct pl *p, int idx, const struct item *it)
+{
+	return idx == app.mpd.song_pos && !strcmp(it->uri, app.mpd.cur.uri) && !strcmp(p->name, app_loaded_playlist());
+}
+
 static void pl_reload(struct pl *p)
 {
 	pager_open(&p->z, p->name);
@@ -283,7 +288,7 @@ static void pl_row(void *ctx, int row, struct vrow *r)
 
 	const struct item *it = pager_at(&p->z, idx);
 
-	r->active = !strcmp(p->name, app_loaded_playlist()) && idx == app.mpd.song_pos;
+	r->active = it && pl_is_current(p, idx, it);
 	if (!it)
 		return;
 	snprintf(r->text, sizeof(r->text), "%s", song_label(it, buf, sizeof(buf)));
@@ -292,19 +297,23 @@ static void pl_row(void *ctx, int row, struct vrow *r)
 		fmt_time(r->right, sizeof(r->right), it->dur_ms);
 }
 
-static void pl_click(void *ctx, int row)
+static void pl_play(struct pl *p, int idx)
 {
-	struct pl *p = ctx;
-	int idx = groups_track_at(&p->g, row);
-
-	if (idx < 0)
-		return;
-
 	if (!strcmp(p->name, app_loaded_playlist()) && app.mpd.queue_len == p->z.n)
 		mpdc_play_pos(idx);
 	else
 		mpdc_playlist_play(p->name, idx);
 	nav_push(&scr_np, NULL);
+}
+
+static void pl_click(void *ctx, int row)
+{
+	struct pl *p = ctx;
+	int idx = groups_track_at(&p->g, row);
+	const struct item *it = pager_at(&p->z, idx);
+
+	if (idx >= 0 && !np_continue(it && pl_is_current(p, idx, it)))
+		pl_play(p, idx);
 }
 
 static void pl_picked(int choice, void *ctx)
@@ -319,7 +328,7 @@ static void pl_picked(int choice, void *ctx)
 		return;
 	switch (choice) {
 	case 0:
-		pl_click(p, i);
+		pl_play(p, i);
 		break;
 	case 1:
 		if (i > 0)

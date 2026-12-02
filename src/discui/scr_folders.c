@@ -451,7 +451,8 @@ static void click(void *ctx, int idx)
 		return;
 	}
 	save_pos(f);
-	play_dir(f, f->path, idx - dl(f)->ndirs, false);
+	if (!np_continue(!strcmp(full, f->playing)))
+		play_dir(f, f->path, idx - dl(f)->ndirs, false);
 }
 
 static void hold(void *ctx, int idx)

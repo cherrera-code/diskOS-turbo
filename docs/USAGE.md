@@ -9,6 +9,7 @@ The UI, buttons, settings, network, Bluetooth and command-line tools. "On the pl
 - **Shade:** pull down from the top edge. It has the current song (tap it for Now playing), player controls, volume, brightness, Wi-Fi and Bluetooth toggles, Home and Settings. Hold the Wi-Fi or Bluetooth toggle to open its settings.
 - **Lock screen:** shows when the screen wakes (`lock.*` settings). Swipe up to unlock.
 - **Long names** scroll by themselves (`ui.marquee`: all, only the playing item, off). Hold a row and drag sideways to scroll its name by hand.
+- **Playing song:** tap it in any list (Folders, Library, Queue, playlists) to open Now playing. It keeps playing where it is; a paused song resumes.
 - **Now playing:** hold the cover and turn it to seek (one turn = 1 minute). Cover style (`ui.cover_mode`): none, static, rotating or vinyl. ≡ opens the menu.
 - **Cover and lyrics:** tap the cover to see it full screen. If the song has [lyrics](#lyrics), swipe left for them (or tap the dots); the view remembers the last page. Synced lyrics follow playback; drag to read ahead (following resumes after 4 s) and hold a line to jump there. Tap or swipe back to close. "Lyrics" in the ≡ menu opens the lyrics page directly; "Song info" shows where they came from.
 - **Screen rotation:** `ui.rotation` turns the picture and touch by 0°, 90°, 180° or 270°, like stock. The boot logo and the buttons do not turn.

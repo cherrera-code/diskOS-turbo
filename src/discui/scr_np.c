@@ -487,3 +487,13 @@ static void shown(lv_obj_t *scr)
 }
 
 const struct screen_ops scr_np = { .name = "nowplaying", .create = create, .shown = shown };
+
+bool np_continue(bool current)
+{
+	if (!current || (app.mpd.state != PS_PLAY && app.mpd.state != PS_PAUSE))
+		return false;
+	if (app.mpd.state == PS_PAUSE)
+		mpdc_toggle();
+	nav_back_or_push(&scr_np);
+	return true;
+}

@@ -84,7 +84,7 @@ static void click(void *ctx, int row)
 {
 	int idx = groups_track_at(&((struct queue *)ctx)->g, row);
 
-	if (idx >= 0)
+	if (idx >= 0 && !np_continue(idx == app.mpd.song_pos))
 		mpdc_play_pos(idx);
 }
 

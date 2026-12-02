@@ -94,6 +94,14 @@ void nav_open(const struct screen_ops *ops, void *arg)
 		nav_push(ops, arg);
 }
 
+void nav_back_or_push(const struct screen_ops *ops)
+{
+	if (depth >= 2 && stack[depth - 2].ops == ops)
+		pop();
+	else
+		nav_push(ops, NULL);
+}
+
 const struct screen_ops *nav_top(void)
 {
 	return depth ? stack[depth - 1].ops : NULL;

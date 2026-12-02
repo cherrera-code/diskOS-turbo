@@ -18,11 +18,13 @@ struct screen_ops {
 void nav_start(void);
 void nav_push(const struct screen_ops *ops, void *arg);
 void nav_open(const struct screen_ops *ops, void *arg);
+void nav_back_or_push(const struct screen_ops *ops);
 bool nav_back(void);
 void nav_home(void);
 const struct screen_ops *nav_top(void);
 const char *nav_describe(char *buf, size_t len);
 bool nav_goto_name(const char *name);
+bool np_continue(bool current);
 
 lv_obj_t *ui_screen(const char *title, lv_obj_t **title_label);
 lv_obj_t *ui_label(lv_obj_t *parent, const lv_font_t *font, const char *text);

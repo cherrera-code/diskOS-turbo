@@ -640,7 +640,8 @@ static void click(void *ctx, int idx)
 		push_tracks(l, a->name, a->artist, f->v == V_ALBUMS && !f->year ? f->expr : "");
 		break;
 	case K_SONG:
-		play_song(l, w->i);
+		if (!np_continue(!strcmp(l->it.v[w->i].uri, app.mpd.cur.uri)))
+			play_song(l, w->i);
 		break;
 	case K_SHUFFLE:
 		shuffle_all();

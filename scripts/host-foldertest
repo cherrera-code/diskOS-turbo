@@ -1,8 +1,8 @@
 #!/bin/sh
 # Folder and library playback regression test on the host: a real MPD (null output) and the headless discui, driven
 # through its debug socket. Covers start track, rejected files, play through folders (chain, stale state, wrap, stop),
-# recursive order, shuffle, CUE sheets, the Library Songs, Hi-res and Recently added menus, Add to playlist, and the
-# order of a playlist created from a folder (lib.playlist_sort). Needs mpd, mpc, socat, ffmpeg.
+# recursive order, shuffle, CUE sheets, the Library Songs, Hi-res and Recently added menus, Add to playlist, the
+# order of a playlist created from a folder (lib.playlist_sort), and tapping the playing song in each list. Needs mpd, mpc, socat, ffmpeg.
 # Usage: scripts/host-foldertest
 set -e
 TOP=$(cd "$(dirname "$0")/.." && pwd)
@@ -320,6 +320,70 @@ check "Create playlist, lib.playlist_sort=folder: folder order" "$(tgpl)" "TG/a.
 start_ui lib.playlist_sort=tags
 create_tg
 check "Create playlist, lib.playlist_sort=tags: disc and track order" "$(tgpl)" "TG/b.flac TG/a.flac TG/d.flac TG/c.flac "
+
+navs() { printf 'state\n' | socat -t3 - "UNIX-CONNECT:$R/discui.sock" | grep -o 'nav=[^ ]*' | cut -d= -f2; }
+ms() { printf 'status\nclose\n' | socat -t2 - "UNIX-CONNECT:$R/mpd.sock" | sed -n "s/^$1: //p"; }
+since() { awk -v e="$(ms elapsed)" -v m="$1" 'BEGIN { print (e >= m ? "kept" : "from-start") }'; }
+
+start_ui play.order=seq play.through_folders=0 play.recursive=0 pl.group=none
+play_row S 1
+sleep 2
+v=$(ms playlist)
+ui back
+ui tap 180 "$(row 1)"
+check "Folders: tap the playing song opens Now playing, no reload or restart" "$(navs) $(cur) $(ms playlist) $(since 2)" \
+	"home>folders>nowplaying S/2.flac $v kept"
+m pause
+ui back
+ui tap 180 "$(row 1)"
+check "Folders: tap the paused song resumes it" "$(navs) $(ms state) $(ms playlist) $(since 2)" "home>folders>nowplaying play $v kept"
+ui home
+ui goto nowplaying
+ui tap 52 150
+ui tap 180 "$(lib_row 1)"
+check "Queue from Now playing: tap the playing song goes back" "$(navs) $(cur) $(since 2)" "home>nowplaying S/2.flac kept"
+ui goto queue
+ui tap 180 "$(lib_row 1)"
+check "Queue: tap the playing song opens Now playing" "$(navs) $(cur) $(since 2)" "home>queue>nowplaying S/2.flac kept"
+ui back
+ui tap 180 "$(lib_row 2)"
+check "Queue: tap another song plays it from the start" "$(navs) $(cur) $(since 2)" "home>queue S/3.flac from-start"
+
+start_ui play.order=seq
+m clear
+ui goto library
+ui tap 180 "$(lib_row 3)"
+ui tap 180 "$(lib_row 1)"
+wait_cur A/1.flac
+m pause
+v=$(ms playlist)
+ui back
+ui tap 180 "$(lib_row 1)"
+check "Library: tap the paused song resumes it in Now playing, no reload" "$(navs) $(cur) $(ms playlist) $(ms state)" \
+	"home>library>nowplaying A/1.flac $v play"
+
+rm -f "$W/data/mpd/playlists/"*.m3u
+printf 'S/1.flac\nS/2.flac\nS/3.flac\n' > "$W/data/mpd/playlists/SL.m3u"
+start_ui play.order=seq pl.group=none
+m clear
+ui goto playlists
+ui tap 180 "$(lib_row 0)"
+ui tap 180 "$(lib_row 1)"
+wait_cur S/2.flac
+sleep 2
+v=$(ms playlist)
+ui back
+ui tap 180 "$(lib_row 1)"
+check "Playlist: tap the playing song opens Now playing, no reload or restart" "$(navs) $(cur) $(ms playlist) $(since 2)" \
+	"home>playlists>playlist>nowplaying S/2.flac $v kept"
+
+start_ui play.order=seq pl.group=folder
+m clear
+ui goto playlists
+ui tap 180 "$(lib_row 0)"
+lib_menu "$(lib_row 3)" 0
+wait_cur S/3.flac
+check "Playlist grouped: hold, Play from here plays the held song" "$(cur)" "S/3.flac"
 
 if grep -qE "ERROR: AddressSanitizer|runtime error" "$W/discui.log"; then
 	fail=$((fail + 1))
