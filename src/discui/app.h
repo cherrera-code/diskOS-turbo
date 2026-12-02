@@ -131,3 +131,4 @@ void dbg_init(void);
 
 void fonts_init(void);
 void theme_apply(lv_display_t *d);
+lv_color_t accent_color(int idx);

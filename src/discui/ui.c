@@ -22,6 +22,7 @@ struct modal {
 	void (*on_close)(struct modal *m, int result);
 	void *cb, *ctx;
 	char **items;
+	lv_color_t *swatches;
 	int n_items;
 	lv_obj_t *ta, *value, *slider;
 	int val, min, max, step;
@@ -250,6 +251,7 @@ static void modal_free(struct modal *m)
 	for (int i = 0; i < m->n_items; i++)
 		free(m->items[i]);
 	free(m->items);
+	free(m->swatches);
 	free(m);
 }
 
@@ -340,6 +342,10 @@ static void menu_row(void *ctx, int idx, struct vrow *r)
 
 	snprintf(r->text, sizeof(r->text), "%s", m->items[idx]);
 	r->active = idx == m->val;
+	if (m->swatches) {
+		r->swatch = true;
+		r->swatch_color = m->swatches[idx];
+	}
 	if (m->val >= 0)
 		r->icon = idx == m->val ? LV_SYMBOL_OK : " ";
 }
@@ -351,7 +357,8 @@ static void menu_click(void *ctx, int idx)
 
 static const struct vlist_ops menu_ops = { .count = menu_count, .row = menu_row, .click = menu_click };
 
-static void open_menu(const char *title, const char *const *items, int n, int selected, ui_pick_cb cb, void *ctx)
+static void open_menu(const char *title, const char *const *items, const lv_color_t *swatches, int n, int selected, ui_pick_cb cb,
+		      void *ctx)
 {
 	struct modal *m = modal_new(title);
 	lv_obj_t *list;
@@ -364,6 +371,10 @@ static void open_menu(const char *title, const char *const *items, int n, int se
 	m->n_items = n;
 	for (int i = 0; i < n; i++)
 		m->items[i] = strdup(items[i]);
+	if (swatches && n) {
+		m->swatches = malloc(n * sizeof(*swatches));
+		memcpy(m->swatches, swatches, n * sizeof(*swatches));
+	}
 	list = vlist_create(m->root, &menu_ops, m);
 	lv_obj_set_size(list, SCR_W, SCR_H - CONTENT_Y);
 	lv_obj_set_pos(list, 0, CONTENT_Y);
@@ -374,12 +385,17 @@ static void open_menu(const char *title, const char *const *items, int n, int se
 
 void ui_menu(const char *title, const char *const *items, int n, ui_pick_cb cb, void *ctx)
 {
-	open_menu(title, items, n, -1, cb, ctx);
+	open_menu(title, items, NULL, n, -1, cb, ctx);
 }
 
 void ui_pick(const char *title, const char *const *items, int n, int selected, ui_pick_cb cb, void *ctx)
 {
-	open_menu(title, items, n, selected < 0 ? n + 1 : selected, cb, ctx);
+	ui_pick_swatches(title, items, NULL, n, selected, cb, ctx);
+}
+
+void ui_pick_swatches(const char *title, const char *const *items, const lv_color_t *swatches, int n, int selected, ui_pick_cb cb, void *ctx)
+{
+	open_menu(title, items, swatches, n, selected < 0 ? n + 1 : selected, cb, ctx);
 }
 
 static void confirm_closed(struct modal *m, int result)

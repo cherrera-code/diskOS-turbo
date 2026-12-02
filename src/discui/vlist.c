@@ -16,13 +16,14 @@
 struct vl;
 
 struct row {
-	lv_obj_t *obj, *icon, *box, *text, *sub, *right;
+	lv_obj_t *obj, *icon, *box, *text, *sub, *right, *swatch;
 	int idx, left, right_w, width, press_x, drag_base;
 	bool holding, dragging, has_sub;
 	struct vl *vl;
 };
 
 #define DRAG_SLOP 8
+#define SWATCH 18
 
 struct vl {
 	lv_obj_t *root, *scroller, *spacer, *strip, *bubble, *empty;
@@ -150,6 +151,13 @@ static void build_row(struct vl *vl, struct row *r)
 	lv_obj_set_style_text_color(r->sub, lv_color_hex(0x9a9a9a), 0);
 	r->right = mk_label(r->obj, app.font.s);
 	lv_obj_set_style_text_color(r->right, lv_color_hex(0x9a9a9a), 0);
+	r->swatch = lv_obj_create(r->obj);
+	lv_obj_remove_style_all(r->swatch);
+	lv_obj_set_size(r->swatch, SWATCH, SWATCH);
+	lv_obj_set_style_radius(r->swatch, LV_RADIUS_CIRCLE, 0);
+	lv_obj_set_style_bg_opa(r->swatch, LV_OPA_COVER, 0);
+	lv_obj_set_clickable(r->swatch, false);
+	lv_obj_set_hidden(r->swatch, true);
 	lv_obj_set_hidden(r->obj, true);
 }
 
@@ -168,7 +176,7 @@ static void fit(struct row *r, int width)
 static void render(struct vl *vl, struct row *r, int idx, int width)
 {
 	struct vrow d = { 0 };
-	int left = 40, right_w = 0;
+	int left = 40, right_w = 0, edge = 8;
 
 	r->idx = idx;
 	r->holding = r->dragging = false;
@@ -179,12 +187,19 @@ static void render(struct vl *vl, struct row *r, int idx, int width)
 	lv_obj_set_hidden(r->icon, !d.icon);
 	if (!d.icon)
 		left = 12;
+	lv_obj_set_hidden(r->swatch, !d.swatch);
+	if (d.swatch) {
+		lv_obj_set_style_bg_color(r->swatch, d.swatch_color, 0);
+		lv_obj_align(r->swatch, LV_ALIGN_RIGHT_MID, -12, 0);
+		edge = 12 + SWATCH + 8;
+		right_w = edge;
+	}
 	lv_label_set_text(r->right, d.right);
 	if (d.right[0]) {
 		lv_obj_update_layout(r->right);
-		right_w = lv_obj_get_width(r->right) + 8;
+		right_w = edge + lv_obj_get_width(r->right);
 	}
-	lv_obj_align(r->right, LV_ALIGN_RIGHT_MID, -8, 0);
+	lv_obj_align(r->right, LV_ALIGN_RIGHT_MID, -edge, 0);
 	lv_label_set_text(r->text, d.text);
 	lv_obj_set_style_text_color(r->text, d.header || d.active ? app.accent : d.dim ? lv_color_hex(0x8a8a8a) : lv_color_white(), 0);
 	lv_obj_set_style_bg_color(r->obj, lv_color_hex(0x1c1c1c), 0);

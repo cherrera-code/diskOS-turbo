@@ -38,6 +38,7 @@ void lowbat_update(void);
 typedef void (*ui_pick_cb)(int idx, void *ctx);
 void ui_menu(const char *title, const char *const *items, int n, ui_pick_cb cb, void *ctx);
 void ui_pick(const char *title, const char *const *items, int n, int selected, ui_pick_cb cb, void *ctx);
+void ui_pick_swatches(const char *title, const char *const *items, const lv_color_t *swatches, int n, int selected, ui_pick_cb cb, void *ctx);
 void ui_confirm(const char *text, const char *yes, void (*cb)(void *ctx), void *ctx);
 void ui_choice(const char *text, const char *a, const char *b, ui_pick_cb cb, void *ctx);
 void ui_text_input(const char *title, const char *initial, bool secret, void (*cb)(const char *text, void *ctx), void *ctx);
@@ -57,7 +58,8 @@ struct vrow {
 	char text[256];
 	char sub[160];
 	char right[32];
-	bool active, dim, header;
+	bool active, dim, header, swatch;
+	lv_color_t swatch_color;
 };
 
 struct vlist_ops {

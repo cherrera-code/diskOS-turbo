@@ -214,13 +214,16 @@ void fonts_init(void)
 	app.font.icon_big = &lv_font_montserrat_40;
 }
 
+lv_color_t accent_color(int idx)
+{
+	static const uint32_t accents[] = { 0x009688, 0x00BCD4, 0x2196F3, 0x9C27B0, 0xE91E63, 0xFF2A2A, 0xFF8000, 0xFFC400, 0x4CAF50 };
+
+	return lv_color_hex(accents[idx >= 0 && idx < (int)(sizeof(accents) / sizeof(accents[0])) ? idx : 0]);
+}
+
 void theme_apply(lv_display_t *d)
 {
-	static const lv_palette_t accents[] = { LV_PALETTE_TEAL, LV_PALETTE_CYAN, LV_PALETTE_BLUE, LV_PALETTE_PURPLE, LV_PALETTE_PINK,
-		LV_PALETTE_RED, LV_PALETTE_DEEP_ORANGE, LV_PALETTE_AMBER, LV_PALETTE_GREEN };
-	int i = set_get_enum("ui.accent");
-
-	app.accent = lv_palette_main(i >= 0 && i < (int)(sizeof(accents) / sizeof(accents[0])) ? accents[i] : LV_PALETTE_TEAL);
+	app.accent = accent_color(set_get_enum("ui.accent"));
 	lv_display_set_theme(d, lv_theme_default_init(d, app.accent, lv_palette_main(LV_PALETTE_AMBER), true, app.font.m));
 	lv_obj_set_style_text_color(lv_layer_top(), lv_color_white(), 0);
 	lv_obj_set_style_text_font(lv_layer_top(), app.font.m, 0);

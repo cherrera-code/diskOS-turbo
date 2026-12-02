@@ -495,6 +495,10 @@ static void row(void *ctx, int idx, struct vrow *r)
 			snprintf(r->sub, sizeof(r->sub), "%s", set_get("time.zone"));
 		else
 			value_text(&set_defs[s->def], r->sub, sizeof(r->sub));
+		if (!strcmp(set_defs[s->def].key, "ui.accent")) {
+			r->swatch = true;
+			r->swatch_color = app.accent;
+		}
 		break;
 	case R_INFO:
 		snprintf(r->text, sizeof(r->text), "%s", s->text);
@@ -572,6 +576,7 @@ static void zone_picked(int idx, void *ctx)
 static void edit_setting(const struct set_def *d)
 {
 	char **labels;
+	lv_color_t *swatches = NULL;
 	int n, cur;
 
 	if (!strcmp(d->key, "time.zone")) {
@@ -597,10 +602,16 @@ static void edit_setting(const struct set_def *d)
 			labels[i] = malloc(96);
 			set_choice_label(d, i, labels[i], 96);
 		}
-		ui_pick(d->label, (const char *const *)labels, n, set_get_enum(d->key), enum_picked, (void *)d);
+		if (!strcmp(d->key, "ui.accent")) {
+			swatches = calloc(n, sizeof(*swatches));
+			for (int i = 0; i < n; i++)
+				swatches[i] = accent_color(i);
+		}
+		ui_pick_swatches(d->label, (const char *const *)labels, swatches, n, set_get_enum(d->key), enum_picked, (void *)d);
 		for (int i = 0; i < n; i++)
 			free(labels[i]);
 		free(labels);
+		free(swatches);
 		break;
 	case SET_STR:
 		ui_text_input(d->label, set_get(d->key), strstr(d->key, "password"), str_set, (void *)d);
