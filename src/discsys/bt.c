@@ -781,6 +781,8 @@ static void om_ready(GObject *src, GAsyncResult *res, gpointer data)
 void bt_init(void)
 {
 	sys.bt_bat = -1;
+	if (sys.mode == MODE_AIRPLAY)
+		return;
 	if (sys.fake_hw && rx()) {
 		snprintf(sys.bt_dev, sizeof(sys.bt_dev), FAKE_MAC);
 		snprintf(sys.bt_name, sizeof(sys.bt_name), "Fake phone");

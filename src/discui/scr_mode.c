@@ -7,9 +7,9 @@
 
 #define ALWAYS "Starts at every power-on."
 
-enum kind { K_STORAGE, K_USBDAC, K_BTRX };
+enum kind { K_STORAGE, K_USBDAC, K_BTRX, K_AIRPLAY };
 
-static lv_obj_t *status, *detail, *vol, *title, *artist, *controls, *play_lbl, *pair;
+static lv_obj_t *status, *detail, *vol, *title, *artist, *controls, *play_lbl, *pair, *wifi;
 static enum kind kind;
 
 static void rate_text(char *buf, size_t len, int r)
@@ -45,6 +45,33 @@ static void refresh_btrx(bool spdif)
 	lv_obj_set_hidden(pair, phone || app.sys.rx.visible);
 }
 
+static void refresh_airplay(bool spdif)
+{
+	bool idle = !strcmp(app.sys.ap.state, "idle") || !app.sys.ap.state[0];
+	bool show_controls = !idle && app.sys.ap.remote;
+	const char *who = app.sys.ap.client[0] ? app.sys.ap.client : "a Mac or iPhone";
+	char line[160];
+
+	lv_label_set_text(title, app.sys.ap.name[0] ? app.sys.ap.name : "AirPlay");
+	if (idle)
+		snprintf(line, sizeof(line), "Waiting for a Mac or iPhone");
+	else if (!strcmp(app.sys.ap.state, "paused"))
+		snprintf(line, sizeof(line), "Paused · %s", who);
+	else
+		snprintf(line, sizeof(line), "Playing from %s", who);
+	lv_label_set_text(status, line);
+	lv_label_set_text(detail, app.sys.ap.title[0] ? app.sys.ap.title : idle && spdif ? "S/PDIF, fixed level" : "");
+	lv_label_set_text(artist, app.sys.ap.artist);
+	lv_label_set_text(play_lbl, !strcmp(app.sys.ap.state, "playing") ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
+	lv_obj_set_hidden(controls, !show_controls);
+	if (app.sys.ap.ip[0])
+		snprintf(line, sizeof(line), "Wi-Fi: %s · %s", app.sys.ap.ssid[0] ? app.sys.ap.ssid : "?", app.sys.ap.ip);
+	else
+		snprintf(line, sizeof(line), "Connecting to Wi-Fi…");
+	lv_label_set_text(wifi, line);
+	lv_obj_set_hidden(wifi, show_controls);
+}
+
 static void refresh(uint32_t evs, void *ctx)
 {
 	char line[48];
@@ -63,6 +90,10 @@ static void refresh(uint32_t evs, void *ctx)
 		lv_slider_set_value(vol, app.sys.volume, LV_ANIM_OFF);
 	if (kind == K_BTRX) {
 		refresh_btrx(spdif);
+		return;
+	}
+	if (kind == K_AIRPLAY) {
+		refresh_airplay(spdif);
 		return;
 	}
 	if (r)
@@ -138,6 +169,11 @@ static void create_btrx(lv_obj_t *scr)
 	b = ui_round_button(controls, LV_SYMBOL_PLAY, 56, on_ctl, "play_pause");
 	play_lbl = lv_obj_get_child(b, 0);
 	ui_round_button(controls, LV_SYMBOL_NEXT, 46, on_ctl, "next");
+	if (kind == K_AIRPLAY) {
+		wifi = centered_label(scr, app.font.s, 270, 222);
+		lv_obj_set_style_text_color(wifi, lv_color_hex(0x9a9a9a), 0);
+		return;
+	}
 	pair = ui_text_button(scr, "Pair a phone", on_pair, NULL);
 	lv_obj_align(pair, LV_ALIGN_TOP_MID, 0, 206);
 }
@@ -146,13 +182,16 @@ static lv_obj_t *create(void *arg)
 {
 	lv_obj_t *scr = ui_screen("", NULL), *icon, *t, *b;
 	const char *m = disc_boot_mode();
+	bool rx_layout;
 
 	(void)arg;
-	kind = !strcmp(m, "storage") ? K_STORAGE : !strcmp(m, "btrx") ? K_BTRX : K_USBDAC;
-	icon = ui_label(scr, app.font.icon_big, kind == K_STORAGE ? LV_SYMBOL_USB : kind == K_BTRX ? LV_SYMBOL_BLUETOOTH : LV_SYMBOL_AUDIO);
+	kind = !strcmp(m, "storage") ? K_STORAGE : !strcmp(m, "btrx") ? K_BTRX : !strcmp(m, "airplay") ? K_AIRPLAY : K_USBDAC;
+	rx_layout = kind == K_BTRX || kind == K_AIRPLAY;
+	icon = ui_label(scr, app.font.icon_big,
+			kind == K_STORAGE ? LV_SYMBOL_USB : kind == K_BTRX ? LV_SYMBOL_BLUETOOTH : kind == K_AIRPLAY ? LV_SYMBOL_WIFI : LV_SYMBOL_AUDIO);
 	lv_obj_set_style_text_color(icon, app.accent, 0);
-	lv_obj_align(icon, LV_ALIGN_TOP_MID, 0, kind == K_BTRX ? 34 : 50);
-	if (kind == K_BTRX) {
+	lv_obj_align(icon, LV_ALIGN_TOP_MID, 0, rx_layout ? 34 : 50);
+	if (rx_layout) {
 		create_btrx(scr);
 	} else {
 		t = ui_label(scr, app.font.title, kind == K_STORAGE ? "USB storage" : "USB DAC");
@@ -168,13 +207,13 @@ static lv_obj_t *create(void *arg)
 	}
 	if (kind != K_STORAGE) {
 		vol = lv_slider_create(scr);
-		lv_obj_set_width(vol, kind == K_BTRX ? 180 : 200);
+		lv_obj_set_width(vol, rx_layout ? 180 : 200);
 		lv_slider_set_range(vol, 0, 100);
-		lv_obj_align(vol, LV_ALIGN_TOP_MID, 0, kind == K_BTRX ? 274 : 232);
+		lv_obj_align(vol, LV_ALIGN_TOP_MID, 0, rx_layout ? 274 : 232);
 		lv_obj_add_event_cb(vol, vol_changed, LV_EVENT_VALUE_CHANGED, NULL);
 	}
 	b = ui_text_button(scr, "Back to player", on_leave, NULL);
-	lv_obj_align(b, LV_ALIGN_BOTTOM_MID, 0, kind == K_BTRX ? -24 : -44);
+	lv_obj_align(b, LV_ALIGN_BOTTOM_MID, 0, rx_layout ? -24 : -44);
 	app_listen(scr, EV_SYS | EV_VOLUME | EV_SETTINGS, refresh, NULL);
 	refresh(0, NULL);
 	return scr;

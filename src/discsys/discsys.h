@@ -7,7 +7,7 @@
 enum play_state { PS_UNKNOWN, PS_STOP, PS_PLAY, PS_PAUSE };
 enum screen_state { SCR_ON, SCR_DIM, SCR_OFF };
 enum output { OUT_DAC, OUT_BT, OUT_USB };
-enum boot_mode { MODE_PLAYER, MODE_STORAGE, MODE_USBDAC, MODE_BTRX };
+enum boot_mode { MODE_PLAYER, MODE_STORAGE, MODE_USBDAC, MODE_BTRX, MODE_AIRPLAY };
 
 struct bat {
 	bool valid;
@@ -25,6 +25,11 @@ struct rx {
 	char status[16], title[128], artist[128], album[128], name[64];
 	int rate;
 	bool visible;
+};
+
+struct airplay {
+	char state[16], client[64], title[128], artist[128], album[128], name[64], ssid[64], ip[20];
+	bool active, remote;
 };
 
 struct sys {
@@ -51,6 +56,7 @@ struct sys {
 	gint64 last_activity;
 	gint64 wifi_used, bt_used;
 	struct rx rx;
+	struct airplay ap;
 };
 
 extern struct sys sys;
@@ -107,6 +113,8 @@ int bt_abs_level(void);
 void bt_abs_set(int level);
 int wifi_command(const char *verb, const char *ssid, const char *pass, bool hidden, struct kvbuf *out, char *err, size_t errlen);
 void wifi_psk(const char *pass, const char *ssid, char out[65]);
+bool wifi_saved(void);
+void wifi_link(char *ssid, size_t ssid_len, char *ip, size_t ip_len);
 int hw_request(const char *cmd, char *reply, size_t len);
 void hw_volpct(int pct);
 void hw_usbvol(int pct);
@@ -126,6 +134,12 @@ bool mode_usb(void);
 void mode_on_bat(void);
 int mode_request(const char *name, const char *when, char *err, size_t errlen);
 void mode_uac(int rate);
+
+void airplay_init(void);
+void airplay_fields(struct kvbuf *b);
+void airplay_action(const char *a);
+bool airplay_playing(void);
+int airplay_command(const char *verb, const char *line, struct kvbuf *out, char *err, size_t errlen);
 
 void volume_init(void);
 void volume_on_mpd_connect(void);

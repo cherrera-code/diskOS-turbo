@@ -69,6 +69,10 @@ struct sysstate {
 		int rate;
 		bool visible;
 	} rx;
+	struct {
+		char state[16], client[64], title[128], artist[128], album[128], name[64], ssid[64], ip[20];
+		bool remote;
+	} ap;
 	int sleep_left;
 	bool powered;
 	char profile[16];

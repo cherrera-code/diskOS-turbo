@@ -40,7 +40,7 @@ enum kind { R_SET, R_ACTION, R_INFO, R_PAGE, R_KV, R_HEADER };
 
 enum action {
 	A_SCAN, A_RESCAN, A_LIB_RESET, A_STORAGE, A_USBDAC, A_REBOOT, A_POWEROFF, A_RESET_UI, A_RESET_SETTINGS, A_ZONE, A_PROFILE,
-	A_SLEEP, A_WIFI, A_BT, A_EQ, A_SETTIME, A_BTRX, A_SOURCE, A_LICENSE, A_BLOBS, A_OSS
+	A_SLEEP, A_WIFI, A_BT, A_EQ, A_SETTIME, A_BTRX, A_AIRPLAY, A_SOURCE, A_LICENSE, A_BLOBS, A_OSS
 };
 
 struct srow {
@@ -112,9 +112,33 @@ static lv_obj_t *root_create(void *arg)
 
 const struct screen_ops scr_settings = { .name = "settings", .create = root_create };
 
-static void value_text(const struct set_def *d, char *out, size_t len)
+static void wlan_mac(char *out, size_t len);
+
+static const char *airplay_name(const char *v)
+{
+	static char name[32];
+	char mac[32];
+
+	if (v[0])
+		return v;
+	wlan_mac(mac, sizeof(mac));
+	if (strlen(mac) == 17)
+		snprintf(name, sizeof(name), "Snowsky Disc %.2s%.2s", mac + 12, mac + 15);
+	else
+		snprintf(name, sizeof(name), "Snowsky Disc");
+	return name;
+}
+
+static const char *str_value(const struct set_def *d)
 {
 	const char *v = set_get(d->key);
+
+	return strcmp(d->key, "net.airplay_name") ? v : airplay_name(v);
+}
+
+static void value_text(const struct set_def *d, char *out, size_t len)
+{
+	const char *v = d->type == SET_STR ? str_value(d) : set_get(d->key);
 
 	switch (d->type) {
 	case SET_BOOL:
@@ -233,6 +257,7 @@ static void system_rows(struct spage *p)
 	add_action(p, A_STORAGE, "USB storage…", NULL);
 	add_action(p, A_USBDAC, "USB DAC…", NULL);
 	add_action(p, A_BTRX, "Bluetooth receiver…", NULL);
+	add_action(p, A_AIRPLAY, "AirPlay receiver…", NULL);
 	add_action(p, A_REBOOT, "Reboot", NULL);
 	add_action(p, A_POWEROFF, "Power off", NULL);
 	add_action(p, A_RESET_UI, "Forget folder positions…", NULL);
@@ -614,7 +639,7 @@ static void edit_setting(const struct set_def *d)
 		free(swatches);
 		break;
 	case SET_STR:
-		ui_text_input(d->label, set_get(d->key), strstr(d->key, "password"), str_set, (void *)d);
+		ui_text_input(d->label, str_value(d), strstr(d->key, "password"), str_set, (void *)d);
 		break;
 	}
 }
@@ -721,6 +746,10 @@ static void click(void *ctx, int idx)
 		break;
 	case A_BTRX:
 		ui_choice("Restart as a Bluetooth receiver? A phone plays through this player.", "Once", "Always", mode_picked, "btrx");
+		break;
+	case A_AIRPLAY:
+		ui_choice("Restart as an AirPlay receiver? A Mac or iPhone on this Wi-Fi plays through this player.", "Once", "Always", mode_picked,
+			  "airplay");
 		break;
 	case A_REBOOT:
 		ui_confirm("Reboot now?", "Reboot", do_power, "reboot");

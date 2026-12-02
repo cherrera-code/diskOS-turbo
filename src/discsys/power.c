@@ -123,7 +123,7 @@ void power_on_bat(void)
 
 static bool busy(void)
 {
-	return sys.play == PS_PLAY || (sys.mode == MODE_BTRX && sys.bt_dev[0]);
+	return sys.play == PS_PLAY || (sys.mode == MODE_BTRX && sys.bt_dev[0]) || (sys.mode == MODE_AIRPLAY && sys.ap.active);
 }
 
 void power_on_play_state(void)
@@ -231,6 +231,8 @@ static gboolean sleep_tick(gpointer data)
 		power_off(false);
 	} else if (sys.mode == MODE_BTRX) {
 		bt_rx_action("pause");
+	} else if (sys.mode == MODE_AIRPLAY) {
+		airplay_action(sys.ap.remote ? "pause" : "stop");
 	} else if ((c = mpdc())) {
 		mpd_run_pause(c, true);
 		mpdc_report("pause");
@@ -247,7 +249,7 @@ void power_sleep_timer(int minutes)
 	sleep_src = 0;
 	sys.sleep_left_s = minutes > 0 ? minutes * 60 : 0;
 	if (minutes > 0) {
-		sleep_deadline = now_ms() + minutes * 60000LL;
+		sleep_deadline = now_ms() + minutes * (gint64)minute_ms;
 		sleep_src = g_timeout_add_seconds(1, sleep_tick, NULL);
 		snprintf(msg, sizeof(msg), "Sleep in %d min", minutes);
 	} else {

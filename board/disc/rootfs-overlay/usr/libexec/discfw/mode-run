@@ -1,13 +1,62 @@
 #!/bin/sh
-# Audio bridge of the USB DAC and Bluetooth receiver boot modes: USB or the phone's A2DP stream into the DAC (through
-# the `disc` PCM, so discd gets the rate and the Headphones EQ applies) or S/PDIF.
+# Audio bridge of the USB DAC, Bluetooth receiver and AirPlay boot modes: USB, the phone's A2DP stream or AirPlay into
+# the DAC (through the `disc` PCM, so discd gets the rate and the Headphones EQ applies) or S/PDIF.
+R=/usr/libexec/discfw/respawn
 spdif=$(discfw cfg audio.spdif)
+
+airplay_conf() {
+	for i in $(seq 1 150); do [ -e /sys/class/net/wlan0/address ] && break; sleep 0.2; done
+	mac=$(tr -d ':\n' < /sys/class/net/wlan0/address 2>/dev/null | tr a-f A-F)
+	name=$(discfw cfg net.airplay_name | tr -d '"\\')
+	[ -n "$name" ] || name="Snowsky Disc ${mac#????????}"
+	dev=default
+	[ "$spdif" = 1 ] && dev=disc_spdif24
+	cat <<EOF
+general = {
+	name = "$name";
+	interpolation = "basic";
+	volume_range_db = 60;
+	volume_control_profile = "dasl_tapered";
+EOF
+	[ ${#mac} = 12 ] && echo "	airplay_device_id = 0x${mac}L;"
+	cat <<EOF
+};
+sessioncontrol = {
+	allow_session_interruption = "yes";
+	session_timeout = 20;
+};
+alsa = {
+	output_device = "$dev";
+	output_rate = 44100;
+	output_format = "S32";
+	period_size = 2048;
+	buffer_size = 16384;
+	use_mmap_if_available = "no";
+	use_precision_timing = "yes";
+};
+metadata = {
+	enabled = "yes";
+	include_cover_art = "no";
+};
+diagnostics = {
+	log_output_to = "syslog";
+	log_verbosity = 0;
+};
+EOF
+}
+
 case "$(cat /run/discfw.mode 2>/dev/null)" in
 usbdac) exec /usr/bin/discuac ;;
 btrx)
 	dev=default vol=none
 	[ "$spdif" = 1 ] && dev=disc_spdif24 vol=software
 	exec bluealsa-aplay -S --single-audio --pcm-buffer-time=500000 --pcm-period-time=100000 -D $dev --volume=$vol
+	;;
+airplay)
+	$R /run/avahi-daemon.respawn avahi-daemon -s > /dev/null 2>&1 &
+	$R /run/nqptp.respawn nqptp > /dev/null 2>&1 &
+	airplay_conf > /run/shairport-sync.conf
+	exec shairport-sync -c /run/shairport-sync.conf
 	;;
 esac
 exec sleep 2147483647

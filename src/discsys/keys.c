@@ -102,6 +102,12 @@ bool action_run(const char *a)
 		return true;
 	} else if (sys.mode == MODE_BTRX && !strcmp(a, "bt")) {
 		ev_toast("Bluetooth stays on in receiver mode");
+	} else if (sys.mode == MODE_AIRPLAY && (!strcmp(a, "play_pause") || !strcmp(a, "next") || !strcmp(a, "prev"))) {
+		airplay_action(a);
+	} else if (sys.mode == MODE_AIRPLAY && (!strncmp(a, "seek_", 5) || !strcmp(a, "order"))) {
+		return true;
+	} else if (sys.mode == MODE_AIRPLAY && (!strcmp(a, "bt") || !strcmp(a, "wifi"))) {
+		ev_toast(a[0] == 'b' ? "Bluetooth is off in AirPlay mode" : "Wi-Fi stays on in AirPlay mode");
 	} else if (!strcmp(a, "play_pause")) {
 		toggle_play();
 	} else if (!strcmp(a, "next") || !strcmp(a, "prev")) {

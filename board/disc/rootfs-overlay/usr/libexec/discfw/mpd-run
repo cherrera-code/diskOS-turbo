@@ -1,6 +1,6 @@
 #!/bin/sh
 # Writes /run/mpd.conf from discfw settings and runs MPD in the foreground (inittab respawns it). Sleeps in the USB
-# storage, USB DAC and Bluetooth receiver modes, waits while /run/mpd.hold exists (library reset); moves a database
+# storage, USB DAC, Bluetooth receiver and AirPlay modes, waits while /run/mpd.hold exists (library reset); moves a database
 # aside that crashed MPD 3 times in a minute (killed by a signal other than HUP/INT/TERM, so restarts on purpose don't
 # count).
 S=/usr/data/discfw
@@ -9,7 +9,7 @@ H=/run/mpd.hold
 C=/run/mpd.conf
 L=/run/mpd.crashes
 
-case "$(cat /run/discfw.mode 2>/dev/null)" in storage | usbdac | btrx) exec sleep 2147483647 ;; esac
+case "$(cat /run/discfw.mode 2>/dev/null)" in storage | usbdac | btrx | airplay) exec sleep 2147483647 ;; esac
 while [ -e $H ]; do sleep 1; done
 now=$(cut -d. -f1 /proc/uptime)
 recent=$(awk -v n="$now" 'n - $1 < 60' $L 2>/dev/null | wc -l)

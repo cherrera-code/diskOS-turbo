@@ -139,6 +139,7 @@ const struct set_def set_defs[] = {
 	S("net.mpd_password", "", "wifi", "MPD password"),
 	B("net.ssh", "1", "wifi", "SSH / SFTP"),
 	S("net.ssh_password", "", "wifi", "SSH password"),
+	S("net.airplay_name", "", "wifi", "AirPlay name"),
 
 	B("bt.enabled", "0", "bluetooth", "Bluetooth"),
 	B("bt.autoreconnect", "1", "bluetooth", "Reconnect automatically"),

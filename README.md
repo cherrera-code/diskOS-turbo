@@ -12,7 +12,7 @@ What you get today:
 - Lyrics from the card: synced LRC and plain text from tags, `.lrc`/`.txt`/`.rtf`/`.htm` files and album lyrics documents, in old Windows, DOS, KOI8, Mac and East Asian encodings. Tap the cover, swipe to the lyrics.
 - A new touch UI with optimized performace: folders, queue, playlists, library, now playing, lock screen, settings.
 - Bluetooth headphones: SBC up to XQ+, AAC, aptX, aptX HD, LDAC, Opus; a codec per headset; headphone battery level and buttons.
-- USB storage mode, USB DAC mode, Bluetooth receiver mode (a phone plays through the player), S/PDIF output on the 3.5 mm jack.
+- USB storage mode, USB DAC mode, Bluetooth receiver mode (a phone plays through the player), AirPlay 2 receiver mode (a Mac or iPhone plays through the player over Wi-Fi), S/PDIF output on the 3.5 mm jack.
 - External USB DAC on the USB-C port: sound moves to it when it is plugged in, with the DAC's own volume control and its own EQ preset.
 - Wi-Fi with SSH, SFTP and MPD over the network. Any [MPD client](https://musicpd.org/clients) can control the player, also over a phone's Wi-Fi hotspot.
 - mDNS: find the player on the network by name.
@@ -80,7 +80,8 @@ Details: [docs/USAGE.md](docs/USAGE.md).
 | Bluetooth receiver (phone → player) | SBC, AAC, LDAC | SBC, AAC, aptX, aptX HD |
 | USB storage | yes | yes |
 | USB DAC mode | PCM, DSD (DoP) | PCM |
-| AirPlay, DLNA, Roon Ready, QPlay | yes | no |
+| AirPlay receiver | yes | AirPlay 2 |
+| DLNA, Roon Ready, QPlay | yes | no |
 | Phone app | FiiO Control | any [MPD client](https://musicpd.org/clients), for example [M.A.L.P.](https://gitlab.com/gateship-one/malp) |
 | SSH, SFTP | no | yes |
 | Date and time | by hand, NTP, time zone from the IP address | by hand, NTP, time zone list |

@@ -131,6 +131,19 @@ static void parse_rx(const char *line, const char *prefix)
 	app.sys.rx.visible = kv_get_int(line, key, 0);
 }
 
+static void parse_ap(const char *line)
+{
+	kv_get(line, "apstate", app.sys.ap.state, sizeof(app.sys.ap.state));
+	kv_get(line, "apclient", app.sys.ap.client, sizeof(app.sys.ap.client));
+	kv_get(line, "aptitle", app.sys.ap.title, sizeof(app.sys.ap.title));
+	kv_get(line, "apartist", app.sys.ap.artist, sizeof(app.sys.ap.artist));
+	kv_get(line, "apalbum", app.sys.ap.album, sizeof(app.sys.ap.album));
+	kv_get(line, "apname", app.sys.ap.name, sizeof(app.sys.ap.name));
+	kv_get(line, "apssid", app.sys.ap.ssid, sizeof(app.sys.ap.ssid));
+	kv_get(line, "apip", app.sys.ap.ip, sizeof(app.sys.ap.ip));
+	app.sys.ap.remote = kv_get_int(line, "apremote", 0);
+}
+
 static void parse_power(const char *line)
 {
 	app.sys.powered = kv_get_int(line, "powered", 0);
@@ -167,6 +180,7 @@ static void on_line(struct lconn *c, char *line, void *arg)
 		app.sys.mode_always = kv_get_int(line, "always", 0);
 		app.sys.uac_rate = kv_get_int(line, "uacrate", 0);
 		parse_rx(line, "rx");
+		parse_ap(line);
 		app.sys.sleep_left = kv_get_int(line, "sleep", 0);
 		parse_power(line);
 	} else if (!strcmp(tag, "!screen")) {
@@ -188,6 +202,9 @@ static void on_line(struct lconn *c, char *line, void *arg)
 		app_notify(EV_SYS);
 	} else if (!strcmp(tag, "!btrx")) {
 		parse_rx(line, "");
+		app_notify(EV_SYS);
+	} else if (!strcmp(tag, "!airplay")) {
+		parse_ap(line);
 		app_notify(EV_SYS);
 	} else if (!strcmp(tag, "!mode")) {
 		app.sys.usb = kv_get_int(line, "usb", 0);

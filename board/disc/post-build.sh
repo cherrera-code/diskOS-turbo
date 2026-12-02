@@ -22,7 +22,9 @@ PRETTY_NAME="discfw $version ($commit)"
 HOME_URL=https://github.com/olegantonyan/discfw
 EOF
 printf 'type _discfw._tcp\nport 22\ntxt model=FiiO Snowsky Disc\ntxt version=%s\n' "$version" > "$TARGET/etc/mdns.d/discfw.service"
+printf '<?xml version="1.0" standalone="no"?>\n<!DOCTYPE service-group SYSTEM "avahi-service.dtd">\n<service-group>\n  <name replace-wildcards="yes">%%h</name>\n  <service>\n    <type>_discfw._tcp</type>\n    <port>22</port>\n    <txt-record>model=FiiO Snowsky Disc</txt-record>\n    <txt-record>version=%s</txt-record>\n  </service>\n</service-group>\n' "$version" > "$TARGET/etc/avahi/services/discfw.service"
 rm -f "$TARGET/etc/init.d/S95mpd" "$TARGET/etc/init.d/S50crond" "$TARGET/etc/init.d/S50mdnsd" "$TARGET/etc/mpd.conf" "$TARGET/etc/default/dropbear"
+rm -f "$TARGET/etc/init.d/S50avahi-daemon" "$TARGET/etc/init.d/S05avahi-setup.sh" "$TARGET/etc/init.d/S90nqptp" "$TARGET/etc/init.d/S99shairport-sync" "$TARGET/etc/shairport-sync.conf" "$TARGET/etc/default/nqptp"
 install -d "$TARGET/usr/data" "$TARGET/oldroot"
 rm -rf "$TARGET/var/lib/bluetooth" "$TARGET/var/lib/bluealsa" "$TARGET/etc/dropbear" "$TARGET/root/.ssh"
 ln -s /usr/data/discfw/bluealsa "$TARGET/var/lib/bluealsa"

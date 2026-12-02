@@ -1,0 +1,46 @@
+From: discfw
+Subject: [PATCH] alsa: reopen the PCM instead of preparing it after a flush or an underrun
+
+The Ingenic X2000 AS DMA driver (4.4) reports a stale DMA pointer after
+stop/prepare/start on one open PCM (its position is reset only at open), so
+a flush (drop + prepare) or snd_pcm_recover() leaves the output stalled and
+silent. Reopening gives the driver a fresh runtime.
+---
+--- a/audio_alsa.c
++++ b/audio_alsa.c
+@@ -76,6 +76,8 @@
+ static void do_volume(double vol);
+ static int prepare(void);
+ static int do_play(void *buf, int samples);
++static int do_open(int do_auto_setup);
++static int do_close(void);
+ 
+ static void parameters(audio_parameters *info);
+ static int mute(int do_mute); // returns true if it actually is allowed to use the mute
+@@ -1823,7 +1825,10 @@
+             debug(1, "alsa: recovering from a previous underrun.");
+           else
+             debug(1, "alsa: underrun while writing %d samples to alsa device.", samples);
+-          ret = snd_pcm_recover(alsa_handle, ret, 1);
++          do_close();
++          ret = do_open(0);
++          if (ret == 0)
++            alsa_backend_state = abm_playing;
+         } else if (ret == -ESTRPIPE) { /* suspended */
+           if (state != prior_state)
+             debug(1, "alsa: suspended while writing %d samples to alsa device.", samples);
+@@ -1913,11 +1918,9 @@
+   if (alsa_handle) {
+     debug(2, "alsa: do_flush() -- flushing the output device");
+     frames_sent_break_occurred = 1;
+-    if ((derr = snd_pcm_drop(alsa_handle)))
+-      debug(1, "Error %d (\"%s\") dropping output device.", derr, snd_strerror(derr));
+-    if ((derr = snd_pcm_prepare(alsa_handle)))
+-      debug(1, "Error %d (\"%s\") preparing output device after flush.", derr, snd_strerror(derr));
+-    alsa_backend_state = abm_connected;
++    do_close();
++    if ((derr = do_open(0)))
++      debug(1, "Error %d (\"%s\") reopening output device after flush.", derr, snd_strerror(derr));
+   } else {
+     debug(1, "alsa: do_flush() -- output device already closed.");
+   }

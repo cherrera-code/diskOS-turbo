@@ -152,12 +152,12 @@ Changing `bt.sbc_quality` or `bt.ldac_quality` restarts Bluetooth.
 
 ## Modes
 
-Besides Player, there are three modes: USB storage, USB DAC and Bluetooth receiver. The player restarts into a mode:
+Besides Player, there are four modes: USB storage, USB DAC, Bluetooth receiver and AirPlay receiver. The player restarts into a mode:
 
 - **Once:** any restart or power-off returns to Player.
 - **Always:** it starts in that mode at every power-on, until you leave with "Back to player".
 
-Enter: Settings → System → USB storage…, USB DAC… or Bluetooth receiver…, or `discfw mode storage|usbdac|btrx [once|always]` on the player. `discfw mode player` goes back.
+Enter: Settings → System → USB storage…, USB DAC…, Bluetooth receiver… or AirPlay receiver…, or `discfw mode storage|usbdac|btrx|airplay [once|always]` on the player. `discfw mode player` goes back.
 
 - **USB storage:** the PC sees the whole microSD card as a removable drive, read-write. The USB shell stays. Nothing plays. To leave, eject on the PC, then tap "Back to player". In Once mode it also leaves when the PC ejects the drive or the cable is unplugged. Then it scans the library (`lib.scan_after_usb`, on by default).
 - **USB DAC:** a USB Audio Class 2 sound card "discfw USB DAC": stereo, 32-bit, 32–384 kHz, no DSD. The volume keys and the slider on the screen set the DAC volume. The PC's volume scales the signal. Output goes to the DAC, or to S/PDIF with `audio.spdif` (352.8 and 384 kHz are halved for S/PDIF). There is no USB shell in this mode, so use SSH. Leave with "Back to player".
@@ -169,7 +169,31 @@ Enter: Settings → System → USB storage…, USB DAC… or Bluetooth receiver�
   - Output goes to the DAC with the Headphones EQ preset, or to S/PDIF with `audio.spdif` (then at the phone's volume). Unplugging the headphones pauses the phone (`audio.pause_jack_out`). The sleep timer pauses the phone.
   - It never powers off while a phone is connected. The USB shell stays.
   - On the player: `discfw bt visible on|off`.
+- **AirPlay receiver:** a Mac, iPhone or iPad on the same Wi-Fi plays through the player, as to any AirPlay 2 speaker ([below](#airplay-receiver)).
 - While on USB power, these modes never power off when idle.
+
+### AirPlay receiver
+
+- Needs a saved Wi-Fi network (the mode has no settings screens). Wi-Fi is on and Bluetooth off in this mode, whatever `wifi.enabled` and `bt.enabled` say.
+- The player shows up as "Snowsky Disc XXXX" (the end of its Wi-Fi MAC address); `net.airplay_name` (Settings → Wi-Fi → AirPlay name) changes it. AirPlay 1 senders work too, such as PipeWire's RAOP sink on Linux (`pactl load-module module-raop-discover`). No password.
+- The screen shows the name, the sender, the song (from apps that send it, such as Music) and the Wi-Fi network.
+- Volume: two separate levels, as on any AirPlay speaker. The player's keys and slider set the headphone level (`vol.airplay` in `state`). The sender's slider turns the sound down from there (full slider = the player's level, half ≈ −10 dB) and never moves the player's volume. Kept as `vol.airplay` in `state`.
+- Playback is controlled on the sender: AirPlay 2 gives the receiver no remote control, so the player's play, next and previous show a hint. The sleep timer ends the session.
+- Output goes to the DAC with the Headphones EQ preset, or to S/PDIF with `audio.spdif`. 44.1 kHz, as AirPlay sends it.
+- It powers off when idle only while no sender plays. The USB shell stays.
+- On the player: `discfw airplay` shows the state.
+
+Try it from a Mac (no Mac or AirPlay experience needed):
+
+1. Same network: the Mac and the player on the same Wi-Fi router, not a guest network (those often hide devices from each other). On the Mac, use Wi-Fi only: unplug any Ethernet adapter.
+2. On the player: Settings → System → AirPlay receiver… → Once. It restarts and shows "Waiting for a Mac or iPhone".
+3. Optional check on the Mac: open Terminal (⌘ Space, type `Terminal`, Enter) and run `dns-sd -B _airplay._tcp local.`; a line with "Snowsky Disc XXXX" appears. Ctrl+C stops it. From a Linux PC: `avahi-browse -rt _airplay._tcp`.
+4. Whole Mac sound: click the Control Center icon (two small switches, top right of the screen), then the arrow or AirPlay icon next to Sound, then "Snowsky Disc XXXX". Or Apple menu  → System Settings → Sound → Output. Play anything (a video in Safari): sound comes from the player about 2 s late; that delay is normal for this kind of AirPlay stream. The Mac's volume keys (F11, F12) turn the sound down from the player's level; set the headphone level with the player's keys. Back: Control Center → Sound → the Mac's own speakers.
+5. Music app: play a song, click the AirPlay button in the Music window's toolbar (a triangle under curved lines), tick "Snowsky Disc XXXX". The song title shows on the player. Tick the Mac's speakers too to play on both in sync.
+6. iPhone: Control Center → AirPlay icon on the music card → "Snowsky Disc XXXX".
+7. Not in the list: check both are on the same network (`ip addr show wlan0` on the player) and `logread | grep -E 'avahi|nqptp|shairport'` on the player. "Unable to connect": turn off the Mac's firewall for a test (System Settings → Network → Firewall). Music doesn't list it but Control Center does: System Settings → Privacy & Security → Local Network, allow Music.
+
+On the player, `/usr/libexec/discfw-test/airplaytest.sh` (over SSH) walks through the same steps and checks each one.
 
 ## Battery and power
 

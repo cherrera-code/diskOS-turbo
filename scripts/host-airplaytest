@@ -1,0 +1,255 @@
+#!/bin/sh
+# AirPlay receiver mode on the host: discsys --fake-hw with a fake AirPlay source, driven through the discfw CLI, and
+# the headless discui mode screen. Covers entering the mode (refused without a saved Wi-Fi network), the player's own
+# volume kept as vol.airplay and untouched by the sender's, !airplay events, keys with and without remote control,
+# the sleep timer dropping the session, and the waiting and playing screens; then the same over D-Bus against a
+# stand-in for shairport-sync on a private bus, including its restart. Needs socat, dbus-daemon, gdbus, python3-gi.
+# Usage: scripts/host-airplaytest [SHOTDIR] (screenshots of both screens go there when given)
+set -e
+TOP=$(cd "$(dirname "$0")/.." && pwd)
+B=$TOP/output/host-discfw/src/discsys
+UI=$TOP/output/host-discfw/src/discui/discui
+"$TOP/scripts/host-build" discsys > /dev/null
+[ -x "$UI" ] || "$TOP/scripts/host-build" discui > /dev/null
+W=$(mktemp -d)
+R=$(mktemp -d -p "${XDG_RUNTIME_DIR:-/tmp}" dot.XXXX)
+SHOTS=${1:-}
+pass=0
+fail=0
+syspid=
+uipid=
+spspid=
+buspid=
+
+cleanup() {
+	[ -n "$uipid" ] && kill "$uipid" 2>/dev/null
+	[ -n "$syspid" ] && kill "$syspid" 2>/dev/null
+	[ -n "$spspid" ] && kill "$spspid" 2>/dev/null
+	[ -n "$buspid" ] && kill "$buspid" 2>/dev/null
+	rm -rf "$W" "$R"
+}
+trap cleanup EXIT INT TERM
+
+export DISC_RUN_DIR=$R DISC_DATA_DIR=$W/data DISC_MINUTE_MS=500 ASAN_OPTIONS=detect_leaks=0
+d() { "$B/discfw" "$@"; }
+field() { d "$1" | grep -o " $2=[^ ]*" | cut -d= -f2; }
+vol() { field state vol; }
+apstate() { field airplay apstate; }
+ui() { printf '%s\n' "$*" | socat -t3 - "UNIX-CONNECT:$R/discui.sock"; }
+screen_has() { ui dump | grep -c "$1" || true; }
+check() {
+	if [ "$2" = "$3" ]; then
+		pass=$((pass + 1))
+		echo "PASS $1"
+	else
+		fail=$((fail + 1))
+		echo "FAIL $1"
+		echo "  got:  $2"
+		echo "  want: $3"
+	fi
+}
+until_eq() {
+	i=0
+	while [ "$($1)" != "$2" ] && [ $i -lt 40 ]; do
+		sleep 0.1
+		i=$((i + 1))
+	done
+	check "$3" "$($1)" "$2"
+}
+wait_sock() {
+	i=0
+	while [ ! -S "$1" ] && [ $i -lt 40 ]; do
+		sleep 0.25
+		i=$((i + 1))
+	done
+}
+start_sys() {
+	rm -f "$R/discsys.sock"
+	"$B/discsys" --fake-hw >> "$W/discsys.log" 2>&1 &
+	syspid=$!
+	wait_sock "$R/discsys.sock"
+}
+
+mkdir -p "$W/data/wifi"
+: > "$W/data/settings"
+start_sys
+check "mode airplay refused without a saved Wi-Fi network" "$(d mode airplay once)" "err msg=Set%20up%20Wi-Fi%20first"
+printf 'ctrl_interface=/run/wpa_supplicant\nnetwork={\n\tssid="Home"\n}\n' > "$W/data/wifi/wpa_supplicant.conf"
+d mode airplay once > /dev/null
+wait "$syspid" 2>/dev/null || true
+syspid=
+check "mode.next written" "$(cat "$W/data/mode.next")" airplay
+
+mv "$W/data/mode.next" "$R/discfw.mode"
+echo Home > "$R/dhcp.wlan0.ssid"
+start_sys
+check "discsys in airplay mode" "$(field state mode)" airplay
+until_eq apstate idle "idle at start"
+check "Wi-Fi line from the DHCP lease" "$(field airplay apssid) $(field airplay apip)" "Home 192.0.2.10"
+
+d watch > "$W/watch.log" 2>&1 &
+watchpid=$!
+sleep 0.3
+d airplay fake start MacBook > /dev/null
+until_eq apstate playing "session starts"
+d vol 33 > /dev/null
+check "player keys set the player volume" "$(vol)" 33
+sleep 0.2
+kill "$watchpid"
+check "!airplay event with the client" "$(grep -c '^!airplay apstate=playing apclient=MacBook' "$W/watch.log")" 1
+
+d action play_pause > /dev/null
+check "no remote: play key keeps playing" "$(apstate)" playing
+d airplay fake remote 1 > /dev/null
+d action play_pause > /dev/null
+until_eq apstate paused "remote: play key pauses"
+d action play_pause > /dev/null
+until_eq apstate playing "remote: play key resumes"
+d airplay fake meta title=Song artist=Band album=Disc > /dev/null
+check "metadata" "$(field airplay aptitle)/$(field airplay apartist)/$(field airplay apalbum)" "Song/Band/Disc"
+
+rm -f "$R/discui.sock"
+DISCUI_ROTATE=0 "$UI" --host >> "$W/discui.log" 2>&1 &
+uipid=$!
+wait_sock "$R/discui.sock"
+sleep 1
+check "screen: playing from the client" "$(screen_has 'Playing from MacBook')" 1
+check "screen: track title" "$(screen_has 'Song')" 1
+[ -n "$SHOTS" ] && mkdir -p "$SHOTS" && ui shot "$SHOTS/airplay-playing.png" > /dev/null
+
+d airplay fake remote 0 > /dev/null
+d sleep 1 > /dev/null
+until_eq apstate idle "sleep timer without remote control drops the session"
+sleep 0.5
+check "screen: waiting" "$(screen_has 'Waiting for a Mac or iPhone')" 1
+check "screen: Wi-Fi line" "$(screen_has 'Wi-Fi: Home')" 1
+[ -n "$SHOTS" ] && ui shot "$SHOTS/airplay-waiting.png" > /dev/null
+
+kill "$syspid"
+wait "$syspid" 2>/dev/null || true
+start_sys
+check "vol.airplay kept across restarts" "$(vol)" 33
+
+# The D-Bus path: a stand-in for shairport-sync's org.gnome.ShairportSync on a private bus.
+kill "$syspid" "$uipid"
+wait "$syspid" "$uipid" 2>/dev/null || true
+uipid=
+cat > "$W/sps.py" <<'PY'
+from gi.repository import Gio, GLib
+P = "/org/gnome/ShairportSync"
+C = "org.gnome.ShairportSync"
+XML = """<node>
+ <interface name="org.gnome.ShairportSync">
+  <method name="DropSession"/>
+  <property name="Active" type="b" access="read"/>
+  <property name="ServiceName" type="s" access="read"/>
+ </interface>
+ <interface name="org.gnome.ShairportSync.RemoteControl">
+  <method name="Play"/><method name="Pause"/><method name="PlayPause"/><method name="Next"/><method name="Previous"/>
+  <property name="PlayerState" type="s" access="read"/>
+  <property name="ClientName" type="s" access="read"/>
+  <property name="AirplayVolume" type="d" access="read"/>
+  <property name="Metadata" type="a{sv}" access="read"/>
+  <property name="Available" type="b" access="read"/>
+ </interface>
+ <interface name="test.Control">
+  <method name="Set"><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="v" direction="in"/></method>
+  <method name="Calls"><arg type="s" direction="out"/></method>
+ </interface>
+</node>"""
+props = {
+    C: {"Active": GLib.Variant("b", False), "ServiceName": GLib.Variant("s", "Snowsky Disc TEST")},
+    C + ".RemoteControl": {"PlayerState": GLib.Variant("s", "Stopped"), "ClientName": GLib.Variant("s", ""),
+                           "AirplayVolume": GLib.Variant("d", 0.0), "Metadata": GLib.Variant("a{sv}", {}),
+                           "Available": GLib.Variant("b", False)},
+}
+calls = []
+
+
+def method(conn, sender, path, iface, name, params, inv):
+    if iface == "test.Control" and name == "Set":
+        full = C + ("." + params.get_child_value(0).get_string() if params.get_child_value(0).get_string() else "")
+        prop = params.get_child_value(1).get_string()
+        value = params.get_child_value(2).get_variant()
+        props[full][prop] = value
+        conn.emit_signal(None, P, "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                         GLib.Variant("(sa{sv}as)", (full, {prop: value}, [])))
+        inv.return_value(None)
+    elif iface == "test.Control":
+        inv.return_value(GLib.Variant("(s)", (" ".join(calls),)))
+    else:
+        calls.append(name)
+        inv.return_value(None)
+
+
+def getprop(conn, sender, path, iface, prop):
+    return props[iface][prop]
+
+
+conn = Gio.bus_get_sync(Gio.BusType.SYSTEM)
+for i in Gio.DBusNodeInfo.new_for_xml(XML).interfaces:
+    conn.register_object(P, i, method, getprop, None)
+Gio.bus_own_name_on_connection(conn, C, Gio.BusNameOwnerFlags.NONE, None, None)
+GLib.MainLoop().run()
+PY
+dbus-daemon --session --address="unix:path=$R/bus" --nofork --nopidfile > /dev/null 2>&1 &
+buspid=$!
+export DBUS_SYSTEM_BUS_ADDRESS=unix:path=$R/bus DISC_AIRPLAY_DBUS=1
+wait_sock "$R/bus"
+sps_start() {
+	python3 -I "$W/sps.py" > "$W/sps.log" 2>&1 &
+	spspid=$!
+	i=0
+	until gdbus call --system --dest org.gnome.ShairportSync --object-path /org/gnome/ShairportSync --method test.Control.Calls > /dev/null 2>&1 || [ $i -ge 40 ]; do
+		sleep 0.1
+		i=$((i + 1))
+	done
+}
+sps() { gdbus call --system --dest org.gnome.ShairportSync --object-path /org/gnome/ShairportSync --method "test.Control.$@" > /dev/null; }
+calls() { gdbus call --system --dest org.gnome.ShairportSync --object-path /org/gnome/ShairportSync --method test.Control.Calls | tr -d "(),'"; }
+name() { field airplay apname; }
+sps_start
+start_sys
+until_eq name Snowsky%20Disc%20TEST "D-Bus: service name"
+sps Set "'RemoteControl'" "'ClientName'" "<'MacBook'>"
+sps Set "''" "'Active'" "<true>"
+sps Set "'RemoteControl'" "'PlayerState'" "<'Playing'>"
+until_eq apstate playing "D-Bus: playing"
+check "D-Bus: client" "$(field airplay apclient)" MacBook
+sps Set "'RemoteControl'" "'AirplayVolume'" "<-6.0>"
+sps Set "'RemoteControl'" "'AirplayVolume'" "<-144.0>"
+sleep 0.3
+check "D-Bus: sender volume leaves the player's alone" "$(vol)" 33
+sps Set "'RemoteControl'" "'Metadata'" "<{'xesam:title': <'Song'>, 'xesam:artist': <['Band']>, 'xesam:album': <'Disc'>}>"
+sleep 0.3
+check "D-Bus: metadata" "$(field airplay aptitle)/$(field airplay apartist)/$(field airplay apalbum)" "Song/Band/Disc"
+d action next > /dev/null
+sleep 0.3
+check "D-Bus: no remote control, no call" "$(calls)" ""
+sps Set "'RemoteControl'" "'Available'" "<true>"
+sleep 0.3
+d action next > /dev/null
+d action play_pause > /dev/null
+sleep 0.3
+check "D-Bus: remote calls" "$(calls)" "Next PlayPause"
+sps Set "'RemoteControl'" "'Available'" "<false>"
+sleep 0.3
+d sleep 1 > /dev/null
+i=0
+while [ "$(calls)" = "Next PlayPause" ] && [ $i -lt 40 ]; do
+	sleep 0.1
+	i=$((i + 1))
+done
+check "D-Bus: sleep timer drops the session" "$(calls)" "Next PlayPause DropSession"
+kill "$spspid"
+wait "$spspid" 2>/dev/null || true
+until_eq apstate idle "D-Bus: shairport-sync gone = idle"
+sps_start
+until_eq name Snowsky%20Disc%20TEST "D-Bus: shairport-sync back"
+sleep 0.5
+check "D-Bus: restart keeps the player volume" "$(vol)" 33
+kill "$spspid" "$buspid"
+
+check "no sanitizer errors" "$(grep -c 'ERROR: AddressSanitizer\|runtime error' "$W/discsys.log" "$W/discui.log" | awk -F: '{s += $2} END {print s}')" 0
+echo "$pass passed, $fail failed"
+[ "$fail" = 0 ]

@@ -309,6 +309,35 @@ static void status(struct kvbuf *out)
 	reply_line(out, &b);
 }
 
+bool wifi_saved(void)
+{
+	char line[256];
+	bool found = false;
+	FILE *f = fopen(disc_data_path("wifi/wpa_supplicant.conf"), "r");
+
+	while (f && !found && fgets(line, sizeof(line), f))
+		found = !strncmp(line, "network={", 9);
+	if (f)
+		fclose(f);
+	return found;
+}
+
+void wifi_link(char *ssid, size_t ssid_len, char *ip, size_t ip_len)
+{
+	FILE *f = fopen(disc_run_path("dhcp.wlan0.ssid"), "r");
+
+	ssid[0] = 0;
+	if (f) {
+		if (fgets(ssid, ssid_len, f))
+			ssid[strcspn(ssid, "\n")] = 0;
+		fclose(f);
+	}
+	if (sys.fake_hw)
+		snprintf(ip, ip_len, "%s", ssid[0] ? "192.0.2.10" : "");
+	else
+		ipv4(IFACE, ip, ip_len);
+}
+
 static gboolean reenable_all(gpointer data)
 {
 	(void)data;

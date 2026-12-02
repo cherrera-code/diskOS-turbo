@@ -15,7 +15,11 @@ static guint unplug_src;
 
 const char *mode_name(void)
 {
-	return sys.mode == MODE_STORAGE ? "storage" : sys.mode == MODE_USBDAC ? "usbdac" : sys.mode == MODE_BTRX ? "btrx" : "player";
+	return sys.mode == MODE_STORAGE   ? "storage"
+	       : sys.mode == MODE_USBDAC  ? "usbdac"
+	       : sys.mode == MODE_BTRX    ? "btrx"
+	       : sys.mode == MODE_AIRPLAY ? "airplay"
+					  : "player";
 }
 
 bool mode_usb(void)
@@ -120,9 +124,9 @@ int mode_request(const char *name, const char *when, char *err, size_t errlen)
 {
 	bool player = !strcmp(name, "player"), always = !strcmp(when, "always");
 
-	if ((!player && strcmp(name, "storage") && strcmp(name, "usbdac") && strcmp(name, "btrx")) ||
+	if ((!player && strcmp(name, "storage") && strcmp(name, "usbdac") && strcmp(name, "btrx") && strcmp(name, "airplay")) ||
 	    (when[0] && !always && strcmp(when, "once"))) {
-		snprintf(err, errlen, "usage: mode player|storage|usbdac|btrx [once|always]");
+		snprintf(err, errlen, "usage: mode player|storage|usbdac|btrx|airplay [once|always]");
 		return -1;
 	}
 	if (!player && !strcmp(name, mode_name())) {
@@ -131,6 +135,10 @@ int mode_request(const char *name, const char *when, char *err, size_t errlen)
 	}
 	if (!strcmp(name, "storage") && !sys.fake_hw && access("/sys/block/mmcblk0", F_OK)) {
 		snprintf(err, errlen, "no music card");
+		return -1;
+	}
+	if (!strcmp(name, "airplay") && !wifi_saved()) {
+		snprintf(err, errlen, "Set up Wi-Fi first");
 		return -1;
 	}
 	if (save_mode(name, always)) {
@@ -162,7 +170,11 @@ void mode_init(void)
 	const char *m = disc_boot_mode();
 	FILE *f;
 
-	sys.mode = !strcmp(m, "storage") ? MODE_STORAGE : !strcmp(m, "usbdac") ? MODE_USBDAC : !strcmp(m, "btrx") ? MODE_BTRX : MODE_PLAYER;
+	sys.mode = !strcmp(m, "storage")   ? MODE_STORAGE
+		   : !strcmp(m, "usbdac")  ? MODE_USBDAC
+		   : !strcmp(m, "btrx")    ? MODE_BTRX
+		   : !strcmp(m, "airplay") ? MODE_AIRPLAY
+					   : MODE_PLAYER;
 	if (sys.mode == MODE_PLAYER)
 		return;
 	if ((f = fopen(disc_data_path("mode.default"), "r"))) {

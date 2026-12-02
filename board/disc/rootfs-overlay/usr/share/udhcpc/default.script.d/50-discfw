@@ -3,7 +3,7 @@ case "$1" in
 bound|renew)
 	wpa_cli -i wlan0 status | sed -n 's/^ssid=//p' > /run/dhcp.wlan0.ssid
 	iw dev wlan0 set power_save on
-	pidof mdnsd > /dev/null || mdnsd -s
+	[ "$(cat /run/discfw.mode 2>/dev/null)" = airplay ] || pidof mdnsd > /dev/null || mdnsd -s
 	[ "$(discfw cfg time.ntp)" = 0 ] || /usr/libexec/discfw/ntp start
 	;;
 deconfig)

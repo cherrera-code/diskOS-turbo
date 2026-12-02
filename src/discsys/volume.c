@@ -26,6 +26,8 @@ static void state_key(char *key, size_t len)
 {
 	if (sys.mode == MODE_BTRX)
 		snprintf(key, len, "vol.btrx");
+	else if (sys.mode == MODE_AIRPLAY)
+		snprintf(key, len, "vol.airplay");
 	else if (sys.output == OUT_BT)
 		snprintf(key, len, "vol.bt.%s", sys.bt_dev[0] ? sys.bt_dev : "any");
 	else if (sys.output == OUT_USB)
@@ -172,6 +174,8 @@ static bool abs_wanted(void)
 
 void volume_abs_sync(void)
 {
+	if (sys.mode == MODE_AIRPLAY)
+		return;
 	if (sys.mode == MODE_BTRX) {
 		if (bt_abs_ready())
 			abs_send(to_avrcp(sys.volume));

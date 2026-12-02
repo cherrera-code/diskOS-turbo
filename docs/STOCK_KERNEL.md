@@ -70,7 +70,7 @@ Rules (`discd` follows them):
 ## Audio: PCM and routing
 
 - Play to `hw:0,3` (AS-DMA channel 3 → I2S3), `S32_LE`, 2 channels, at the track's rate. `S95audio` sets the route: `amixer -c 0 cset name=LO3_MUX LI11`.
-- **Stale DMA pointer** (`sound/soc/ingenic/as-v2/as-dma.c`): `.pointer` returns a position that only the period interrupt updates and only `open()` resets (there is no `.prepare`). After stop → prepare → start on the same open PCM, the first position read is the old one. If it equals the start threshold, the stream underruns 60 µs after every start, forever. Otherwise the first ~0.5 s are misplaced. **Rule: never restart a stopped PCM on the same handle; close and open it again** (≈ 1.5 ms). MPD patch `0002-alsa-reopen-instead-of-prepare-after-stop` does this after a skip or seek and in underrun recovery.
+- **Stale DMA pointer** (`sound/soc/ingenic/as-v2/as-dma.c`): `.pointer` returns a position that only the period interrupt updates and only `open()` resets (there is no `.prepare`). After stop → prepare → start on the same open PCM, the first position read is the old one. If it equals the start threshold, the stream underruns 60 µs after every start, forever. Otherwise the first ~0.5 s are misplaced. **Rule: never restart a stopped PCM on the same handle; close and open it again** (≈ 1.5 ms). MPD patch `0002-alsa-reopen-instead-of-prepare-after-stop` does this after a skip or seek and in underrun recovery; shairport-sync patch `0001` after a flush or an underrun.
 - **Buffer size steps:** the driver accepts only some buffer sizes. So `snd_pcm_hw_params_set_buffer_time_near()` fails at 44.1 kHz when it runs before the period is set. MPD patch `0001` sets the period first, like `aplay`.
 - The ALSA mixer shows only the SoC's internal codec and the routes. DAC controls exist only as the ioctls above.
 - **S/PDIF out:** `hw:0,4` (AS-DMA channel 4) with `LO2_MUX` = `LI12`. The signal leaves on PC14 through the 3.5 mm jack. The transmitter takes 16- to 24-bit samples only: `S32_LE` fails with `EINVAL`, and an ALSA `plug` picks S32 unless its slave format is set. It also accepts 352.8 and 384 kHz, which receivers do not support; stock plays 44.1–192 kHz. Stock changes no GPIO for S/PDIF: it only powers the CS43131 down (amps off) and plays to the other PCM.
@@ -113,6 +113,7 @@ discd's charge control, every 5 s (`src/discd/power.c`):
 - Charging stops at `battery.limit` %. While the player stays plugged in, it starts again when the charge falls by `battery.resume_drop` %. On plug-in, it charges if the battery is below the limit.
 - `battery.current` selects 1.3 A or 0.6 A. `battery.temp_max` stops charging above that battery temperature (3 °C hysteresis).
 - On battery, discd always turns charging back on. So a dead discd never blocks charging. When the player is off, the stock driver's settings apply.
+- At every boot the charger driver's probe resets the charger and turns charging on, about 2 s after the kernel starts. discd takes over when inittab starts it after `rcS`: 9.8 s in Player mode (the card mount waits), 4.3 s in the USB storage and Bluetooth receiver modes. So each boot on USB power charges for 2–8 s past the limit, about 1 mAh at 600 mA.
 - While the boost is on (`REG01` bit 5), discd changes nothing and reports the battery as not powered.
 
 ## Fuel gauge: CW2217
