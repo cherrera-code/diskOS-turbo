@@ -1,13 +1,13 @@
 Open firmware for the FiiO Snowsky Disc
 
 > [!WARNING]
-> **Experimental.** discfw is in early development. You can always go back to FiiO's stock firmware over USB (see [Back to stock](#back-to-stock)). This project is not made, supported, endorsed or even tolerated by FiiO.
+> discfw is in early development. You can always go back to FiiO's stock firmware over USB (see [Back to stock](#back-to-stock)). This project is not made, supported, endorsed or even tolerated by FiiO.
 
 discfw replaces the software of the [FiiO Snowsky Disc](https://www.fiio.com/disc) music player. It is an open system, built from source with [Buildroot](https://buildroot.org/). It's the whole userspace on top of FiiO's boot loader and Linux 4.4 kernel.
 
 Highlights:
 
-- Music playback with [MPD](https://www.musicpd.org/): gapless, PCM up to 384 kHz, without annoying delay before a track starts.
+- Music playback with [MPD](https://www.musicpd.org/): gapless, without annoying delay before a track starts.
 - Equalizer: AutoEQ presets from the card, a 10-band graphic EQ, a parametric editor. One preset per output, per headphone jack (3.5 mm, 4.4 mm) and per Bluetooth headset.
 - CUE sheets, even broken ones and old Windows encodings.
 - Lyrics from the card: synced LRC and plain text from tags. Tap the cover, swipe to the lyrics.
@@ -36,10 +36,10 @@ Highlights:
 ## Goals
 
 1. **Performance.** Tracks start and skip fast. The stock player waits in 1-second steps on a track change and powers the DAC down on pause. discfw keeps the DAC ready: a skip takes 30–50 ms at the same sample rate, about 300 ms when the rate changes. The UI is fast and snappy, optimized to handle large music collections.
-2. **Stability**. Bluetooth always connects on the first attempt. Playback doesn't randomly stop after the first track.
-3. **Functionality.** Improved folders navigation, quick search by first letter in folders, playlists management, EQ presets per output device, Bluettooth codec per headset, multiple saved WiFi networks.
-4. **Open Source.** All source is here, easy to change. Root shell over USB and SSH, plain shell scripts, a PC build with fake hardware, test scripts that run on the player.
-5. **Ulimately: the newest mainline Linux kernel.** A Linux 7.4 port (almost) works but is parked: [docs/MAINLINE.md](docs/MAINLINE.md).
+2. **Stability**. Bluetooth connects on the first attempt. Playback doesn't randomly stop after the first track. And other little bugs and annoyances fixed.
+3. **Functionality.** Improved folders navigation, playlists management, EQ presets per output device, Bluettooth codec per headset, multiple saved WiFi networks.
+4. **Open Source.** All source is here, easy to change and tinker. Some proprietary blobs remain and loaded from the player's recovery partition on boot (see [Blobs and stock firmware](#blobs-and-stock-firmware)).
+5. **Ulimately: the newest mainline Linux kernel and 100% open source.** A Linux 7.4 port almost works: [docs/MAINLINE.md](docs/MAINLINE.md). Replacing as many blobs as possible with open source drivers.
 
 ## Status
 
@@ -49,7 +49,7 @@ Highlights:
 | DSD (DSF, DFF), SACD ISO, DTS | yes | no |
 | CUE sheets | file or embedded | file or embedded, also broken sheets and old Windows encodings |
 | Track start, skip | in 1 s steps | 30–50 ms at the same rate |
-| Gapless | setting | always |
+| Gapless | setting (glitched) | always |
 | ReplayGain | track, album | track, album, auto |
 | Play order, resume, play through folders | yes | yes |
 | Lyrics | LRC (file or tag), online lyrics | LRC, synced tags, plain text, RTF/HTML, album documents, many encodings; card only |
@@ -80,7 +80,7 @@ Highlights:
 | USB DAC mode | PCM, DSD (DoP) | PCM |
 | AirPlay receiver | yes | AirPlay 2 |
 | DLNA, Roon Ready, QPlay | yes | no |
-| Phone app | FiiO Control | any [MPD client](https://musicpd.org/clients), for example [M.A.L.P.](https://gitlab.com/gateship-one/malp) |
+| Phone app | FiiO Control | any [MPD client](https://musicpd.org/clients) |
 | SSH, SFTP | no | yes |
 | Date and time | by hand, NTP, time zone from the IP address | by hand, NTP, time zone list |
 | Firmware update | online or from the card | over USB (flasher app) |
