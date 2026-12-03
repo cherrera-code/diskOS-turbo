@@ -75,6 +75,7 @@ void cfg_init(void);
 int cfg_set(const char *key, const char *val);
 void cfg_flush(void);
 void cfg_list(struct kvbuf *out, const char *prefix);
+void cfg_schema(struct kvbuf *out, const char *prefix);
 int cfg_time_set(long t, char *err, size_t errlen);
 
 void state_init(void);
@@ -89,6 +90,7 @@ void state_flush(void);
 void mpdc_init(void);
 struct mpd_connection *mpdc(void);
 bool mpdc_ok(void);
+bool mpdc_connected(void);
 void mpdc_report(const char *what);
 void mpdc_refresh(void);
 void mpdc_apply_order(void);

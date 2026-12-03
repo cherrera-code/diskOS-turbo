@@ -7,7 +7,7 @@
 # Usage: scripts/host-outputtest
 set -e
 TOP=$(cd "$(dirname "$0")/.." && pwd)
-B=$TOP/output/host-discfw/src/discsys
+B=$TOP/output/${HOST_OUT_NAME:-host-discfw}/src/discsys
 [ -x "$B/discsys" ] || "$TOP/scripts/host-build" discsys >/dev/null
 W=$(mktemp -d)
 R=$(mktemp -d -p "${XDG_RUNTIME_DIR:-/tmp}" dot.XXXX)

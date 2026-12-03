@@ -7,8 +7,8 @@
 # Usage: scripts/host-airplaytest [SHOTDIR] (screenshots of both screens go there when given)
 set -e
 TOP=$(cd "$(dirname "$0")/.." && pwd)
-B=$TOP/output/host-discfw/src/discsys
-UI=$TOP/output/host-discfw/src/discui/discui
+B=$TOP/output/${HOST_OUT_NAME:-host-discfw}/src/discsys
+UI=$TOP/output/${HOST_OUT_NAME:-host-discfw}/src/discui/discui
 "$TOP/scripts/host-build" discsys > /dev/null
 [ -x "$UI" ] || "$TOP/scripts/host-build" discui > /dev/null
 W=$(mktemp -d)
@@ -22,10 +22,9 @@ spspid=
 buspid=
 
 cleanup() {
-	[ -n "$uipid" ] && kill "$uipid" 2>/dev/null
-	[ -n "$syspid" ] && kill "$syspid" 2>/dev/null
-	[ -n "$spspid" ] && kill "$spspid" 2>/dev/null
-	[ -n "$buspid" ] && kill "$buspid" 2>/dev/null
+	for p in $uipid $syspid $spspid $buspid; do
+		kill "$p" 2>/dev/null || :
+	done
 	rm -rf "$W" "$R"
 }
 trap cleanup EXIT INT TERM

@@ -19,6 +19,8 @@
 
 struct modal {
 	lv_obj_t *root;
+	const char *kind;
+	char title[128];
 	void (*on_close)(struct modal *m, int result);
 	void *cb, *ctx;
 	char **items;
@@ -35,6 +37,7 @@ static struct modal *modals[MAX_MODALS];
 static int n_modals;
 static lv_obj_t *toast, *volume, *vol_arc, *vol_label, *shutdown, *lowbat;
 static lv_timer_t *toast_timer, *volume_timer;
+static unsigned toasts;
 
 const char *fmt_time(char *buf, size_t len, unsigned ms)
 {
@@ -131,6 +134,7 @@ void ui_toast(const char *text)
 		lv_obj_set_clickable(toast, false);
 	}
 	lv_label_set_text(toast, text);
+	toasts++;
 	lv_obj_set_width(toast, LV_SIZE_CONTENT);
 	lv_obj_align(toast, LV_ALIGN_BOTTOM_MID, 0, -46);
 	lv_obj_set_hidden(toast, false);
@@ -246,6 +250,35 @@ bool ui_modal_active(void)
 	return n_modals > 0;
 }
 
+lv_obj_t *ui_modal_top(const char **kind, const char **title)
+{
+	struct modal *m = n_modals ? modals[n_modals - 1] : NULL;
+
+	if (kind)
+		*kind = m ? m->kind : "";
+	if (title)
+		*title = m ? m->title : "";
+	return m ? m->root : NULL;
+}
+
+bool ui_is_modal_root(const lv_obj_t *obj)
+{
+	for (int i = 0; i < n_modals; i++)
+		if (modals[i]->root == obj)
+			return true;
+	return false;
+}
+
+const char *ui_toast_text(void)
+{
+	return toast && !lv_obj_is_hidden(toast) ? lv_label_get_text(toast) : "";
+}
+
+unsigned ui_toast_count(void)
+{
+	return toasts;
+}
+
 static void modal_free(struct modal *m)
 {
 	for (int i = 0; i < m->n_items; i++)
@@ -285,10 +318,12 @@ void ui_modal_close_all(void)
 		;
 }
 
-static struct modal *modal_new(const char *title)
+static struct modal *modal_new(const char *kind, const char *title)
 {
 	struct modal *m = calloc(1, sizeof(*m));
 
+	m->kind = kind;
+	snprintf(m->title, sizeof(m->title), "%s", title ? title : "");
 	m->root = lv_obj_create(lv_layer_top());
 	lv_obj_remove_style_all(m->root);
 	lv_obj_set_size(m->root, SCR_W, SCR_H);
@@ -317,7 +352,7 @@ static void custom_closed(struct modal *m, int result)
 
 lv_obj_t *ui_modal(void (*closed)(void *ctx), void *ctx)
 {
-	struct modal *m = modal_new(NULL);
+	struct modal *m = modal_new("custom", NULL);
 
 	m->cb = (void *)closed;
 	m->ctx = ctx;
@@ -360,7 +395,7 @@ static const struct vlist_ops menu_ops = { .count = menu_count, .row = menu_row,
 static void open_menu(const char *title, const char *const *items, const lv_color_t *swatches, int n, int selected, ui_pick_cb cb,
 		      void *ctx)
 {
-	struct modal *m = modal_new(title);
+	struct modal *m = modal_new(selected >= 0 ? "pick" : "menu", title);
 	lv_obj_t *list;
 
 	m->cb = cb;
@@ -434,9 +469,9 @@ void ui_restart(void)
 	exit(0);
 }
 
-static struct modal *question(const char *text, void *cb, void *ctx, void (*on_close)(struct modal *m, int result))
+static struct modal *question(const char *kind, const char *text, void *cb, void *ctx, void (*on_close)(struct modal *m, int result))
 {
-	struct modal *m = modal_new(NULL);
+	struct modal *m = modal_new(kind, text);
 	lv_obj_t *l = ui_label(m->root, app.font.l, text);
 
 	m->cb = cb;
@@ -451,17 +486,17 @@ static struct modal *question(const char *text, void *cb, void *ctx, void (*on_c
 
 void ui_confirm(const char *text, const char *yes, void (*cb)(void *ctx), void *ctx)
 {
-	two_buttons(question(text, cb, ctx, confirm_closed), "Cancel", yes, 60, true);
+	two_buttons(question("confirm", text, cb, ctx, confirm_closed), "Cancel", yes, 60, true);
 }
 
 void ui_choice(const char *text, const char *a, const char *b, ui_pick_cb cb, void *ctx)
 {
-	two_buttons(question(text, cb, ctx, menu_closed), a, b, 60, false);
+	two_buttons(question("choice", text, cb, ctx, menu_closed), a, b, 60, false);
 }
 
 void ui_info(const char *title, const char *text)
 {
-	struct modal *m = modal_new(title);
+	struct modal *m = modal_new("info", title);
 	lv_obj_t *box = lv_obj_create(m->root), *l;
 
 	lv_obj_remove_style_all(box);
@@ -526,7 +561,7 @@ static const lv_buttonmatrix_ctrl_t kb_ctrl[] = { KEY, KEY, KEY, KEY, KEY, KEY, 
 
 void ui_text_input(const char *title, const char *initial, bool secret, void (*cb)(const char *text, void *ctx), void *ctx)
 {
-	struct modal *m = modal_new(title);
+	struct modal *m = modal_new("text", title);
 	lv_obj_t *kb;
 
 	m->cb = cb;
@@ -558,6 +593,17 @@ void ui_text_input(const char *title, const char *initial, bool secret, void (*c
 	lv_keyboard_set_textarea(kb, m->ta);
 	lv_obj_add_event_cb(kb, kb_event, LV_EVENT_READY, m);
 	lv_obj_add_event_cb(kb, kb_event, LV_EVENT_CANCEL, m);
+}
+
+bool ui_modal_type(const char *text)
+{
+	struct modal *m = n_modals ? modals[n_modals - 1] : NULL;
+
+	if (!m || !m->ta)
+		return false;
+	lv_textarea_set_text(m->ta, text);
+	modal_finish(m, 1);
+	return true;
 }
 
 static void number_show(struct modal *m)
@@ -614,7 +660,7 @@ static void number_closed(struct modal *m, int result)
 
 void ui_number_input(const char *title, int val, int min, int max, int step, const char *unit, void (*cb)(int v, void *ctx), void *ctx)
 {
-	struct modal *m = modal_new(title);
+	struct modal *m = modal_new("number", title);
 	lv_obj_t *b, *row, *u;
 	const lv_font_t *f;
 
@@ -815,7 +861,7 @@ static void dt_closed(struct modal *m, int result)
 
 void ui_datetime_input(const char *title, time_t t, void (*cb)(time_t t, void *ctx), void *ctx)
 {
-	struct modal *m = modal_new(title);
+	struct modal *m = modal_new("datetime", title);
 	lv_obj_t *row = lv_obj_create(m->root);
 
 	m->cb = cb;

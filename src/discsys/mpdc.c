@@ -55,6 +55,11 @@ struct mpd_connection *mpdc(void)
 	return cmd;
 }
 
+bool mpdc_connected(void)
+{
+	return idle != NULL;
+}
+
 bool mpdc_ok(void)
 {
 	return cmd && mpd_connection_get_error(cmd) == MPD_ERROR_SUCCESS;

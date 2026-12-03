@@ -208,6 +208,11 @@ void input_inject(int x, int y, bool pressed)
 	gesture(x < 0 ? 0 : x >= SCR_W ? SCR_W - 1 : x, y < 0 ? 0 : y >= SCR_H ? SCR_H - 1 : y, pressed);
 }
 
+bool input_busy(void)
+{
+	return qhead != qtail || gs != G_IDLE || last.pressed;
+}
+
 void input_set_back_handler(bool (*cb)(void))
 {
 	back_cb = cb;

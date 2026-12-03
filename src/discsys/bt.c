@@ -1192,6 +1192,17 @@ static void fake_link(bool up)
 	output_update();
 }
 
+static void fake_phone(bool up)
+{
+	snprintf(a2dp.path, sizeof(a2dp.path), "%s", up ? "/fake" : "");
+	snprintf(sys.rx.status, sizeof(sys.rx.status), "%s", up ? "playing" : "");
+	headset_set(up ? FAKE_MAC : "", up ? "Fake phone" : "", -1);
+	if (up && sys.rx.visible)
+		rx_visible(false);
+	else
+		rx_announce();
+}
+
 bool bt_abs_ready(void)
 {
 	return sys.fake_hw ? sys.bt_dev[0] != 0 : tr.ready;
@@ -1301,8 +1312,9 @@ static void list(struct kvbuf *out)
 		kv_append(out, b.s);
 		kv_free(&b);
 		kv_init(&b);
-		kv_raw(&b, "= device mac=" FAKE_MAC " icon=audio-headphones paired=1 connected=1 trusted=1 audio=1 rssi=0");
-		kv_str(&b, "name", sys.bt_name);
+		kv_raw(&b, "= device mac=" FAKE_MAC " icon=audio-headphones paired=1 trusted=1 audio=1 rssi=0");
+		kv_int(&b, "connected", a2dp.path[0] != 0);
+		kv_str(&b, "name", "Fake headset");
 		kv_int(&b, "battery", sys.bt_bat);
 		codec_fields(&b, FAKE_MAC);
 		kv_end(&b);
@@ -1461,8 +1473,8 @@ int bt_command(const char *verb, const char *mac, const char *arg, struct kvbuf 
 		rx_visible(!mac || strcmp(mac, "off"));
 		return 0;
 	}
-	if (sys.fake_hw && !rx() && (!strcmp(verb, "connect") || !strcmp(verb, "disconnect"))) {
-		fake_link(verb[0] == 'c');
+	if (sys.fake_hw && (!strcmp(verb, "connect") || !strcmp(verb, "disconnect"))) {
+		(rx() ? fake_phone : fake_link)(verb[0] == 'c');
 		return 0;
 	}
 	if (!om || !(a = adapter())) {

@@ -1,0 +1,97 @@
+name: test
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    paths:
+      - "src/**"
+      - "scripts/host-*"
+      - "test/**"
+      - "package/lvgl/**"
+      - "package/disc-stock-blobs/blobs.tsv"
+      - "patches/packages/mpd/**"
+      - "patches/packages/lvgl/**"
+      - "docker/hosttest.Dockerfile"
+      - ".github/workflows/test.yml"
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+    inputs:
+      full:
+        description: Long crawl and monkey runs
+        type: boolean
+        default: false
+
+concurrency:
+  group: test-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  HOSTTEST_IMAGE: discfw-hosttest:ci
+  FULL: ${{ (github.event_name == 'schedule' || inputs.full) && '--full' || '' }}
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: patches/packages/mpd
+          file: docker/hosttest.Dockerfile
+          tags: ${{ env.HOSTTEST_IMAGE }}
+          cache-from: type=gha,scope=hosttest
+          cache-to: type=gha,scope=hosttest,mode=max
+
+  test:
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: ${{ github.event_name == 'schedule' && 90 || 40 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [unit-shell, ui, crawl]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/build-push-action@v6
+        with:
+          context: patches/packages/mpd
+          file: docker/hosttest.Dockerfile
+          tags: ${{ env.HOSTTEST_IMAGE }}
+          load: true
+          cache-from: type=gha,scope=hosttest
+      - uses: actions/cache@v4
+        with:
+          path: |
+            dl/lvgl
+            output/host-ctr/lvgl
+            output/host-test/media
+          key: hosttest-${{ hashFiles('package/lvgl/**', 'patches/packages/lvgl/**', 'docker/hosttest.Dockerfile', 'patches/packages/mpd/**', 'test/harness/media.py', 'test/harness/stack.py') }}
+      - run: sudo sysctl vm.mmap_rnd_bits=28
+      - name: unit tests
+        if: matrix.part == 'unit-shell'
+        run: rc=0; scripts/host-test --container unit || rc=$?; cat output/host-test/summary.md >> "$GITHUB_STEP_SUMMARY" || true; exit $rc
+      - name: shell harnesses
+        if: matrix.part == 'unit-shell' && (success() || failure())
+        run: rc=0; scripts/host-test --container shell || rc=$?; cat output/host-test/summary.md >> "$GITHUB_STEP_SUMMARY" || true; exit $rc
+      - name: UI and discsys tests
+        if: matrix.part == 'ui'
+        run: rc=0; scripts/host-test --container ui || rc=$?; cat output/host-test/summary.md >> "$GITHUB_STEP_SUMMARY" || true; exit $rc
+      - name: crawl
+        if: matrix.part == 'crawl'
+        run: rc=0; scripts/host-test --container crawl $FULL || rc=$?; cat output/host-test/summary.md >> "$GITHUB_STEP_SUMMARY" || true; exit $rc
+      - name: monkey
+        if: matrix.part == 'crawl' && (success() || failure())
+        run: rc=0; scripts/host-test --container monkey $FULL || rc=$?; cat output/host-test/summary.md >> "$GITHUB_STEP_SUMMARY" || true; exit $rc
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: host-test-${{ matrix.part }}
+          path: |
+            output/host-test
+            !output/host-test/media
+            !output/host-test/.pytest_cache
+          if-no-files-found: ignore

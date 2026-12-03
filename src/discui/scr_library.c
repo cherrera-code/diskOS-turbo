@@ -955,4 +955,12 @@ static bool back(lv_obj_t *scr)
 	return true;
 }
 
-const struct screen_ops scr_library = { .name = "library", .create = create, .back = back };
+static const char *describe(lv_obj_t *scr, int *level)
+{
+	struct lib *l = lv_obj_get_user_data(scr);
+
+	*level = l->depth;
+	return top(l)->title;
+}
+
+const struct screen_ops scr_library = { .name = "library", .create = create, .back = back, .describe = describe };

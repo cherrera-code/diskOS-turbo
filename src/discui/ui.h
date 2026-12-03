@@ -13,6 +13,7 @@ struct screen_ops {
 	lv_obj_t *(*create)(void *arg);
 	bool (*back)(lv_obj_t *scr);
 	void (*shown)(lv_obj_t *scr);
+	const char *(*describe)(lv_obj_t *scr, int *depth);
 };
 
 void nav_start(void);
@@ -23,6 +24,7 @@ bool nav_back(void);
 void nav_home(void);
 const struct screen_ops *nav_top(void);
 const char *nav_describe(char *buf, size_t len);
+const char *nav_view(int *level);
 bool nav_goto_name(const char *name);
 bool np_continue(bool current);
 
@@ -52,6 +54,11 @@ typedef void (*ui_spin_cb)(lv_obj_t *spin, int steps, void *ctx);
 lv_obj_t *ui_spin(lv_obj_t *parent, int width, bool tappable, ui_spin_cb cb, void *ctx);
 void ui_spin_set(lv_obj_t *spin, const char *value, const char *caption);
 bool ui_modal_active(void);
+lv_obj_t *ui_modal_top(const char **kind, const char **title);
+bool ui_is_modal_root(const lv_obj_t *obj);
+bool ui_modal_type(const char *text);
+const char *ui_toast_text(void);
+unsigned ui_toast_count(void);
 bool ui_modal_close(void);
 void ui_modal_close_all(void);
 
@@ -79,6 +86,12 @@ void vlist_refresh(lv_obj_t *vl);
 void vlist_scroll_to(lv_obj_t *vl, int idx, bool center);
 int vlist_first(lv_obj_t *vl);
 int vlist_count(lv_obj_t *vl);
+lv_obj_t *vlist_top(void);
+void vlist_get_row(lv_obj_t *vl, int idx, struct vrow *r);
+bool vlist_has_hold(lv_obj_t *vl);
+lv_obj_t *vlist_row_obj(lv_obj_t *vl, int idx);
+int vlist_row_of(const lv_obj_t *obj);
+bool vlist_is_part(const lv_obj_t *obj);
 
 void shade_drag(int dy, bool released);
 void shade_lift(int dy, bool released);

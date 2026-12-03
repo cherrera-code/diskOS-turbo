@@ -80,6 +80,8 @@ bool lc_send(struct lconn *c, const char *s, size_t n)
 {
 	if (c->dead)
 		return false;
+	if (!n)
+		return lc_flush(c) >= 0;
 	if (c->out_len + n > c->out_max) {
 		c->dead = true;
 		return false;

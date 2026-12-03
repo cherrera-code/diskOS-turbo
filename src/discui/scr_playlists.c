@@ -449,6 +449,7 @@ static lv_obj_t *pl_create(void *arg)
 
 	snprintf(p->name, sizeof(p->name), "%s", arg ? (const char *)arg : "");
 	p->scr = ui_screen(p->name, &title);
+	lv_obj_set_user_data(p->scr, p);
 	lv_obj_set_clickable(title, true);
 	lv_obj_set_ext_click_area(title, 12);
 	lv_obj_add_event_cb(title, pl_title_click, LV_EVENT_CLICKED, p);
@@ -464,7 +465,13 @@ static lv_obj_t *pl_create(void *arg)
 	return p->scr;
 }
 
-const struct screen_ops scr_playlist = { .name = "playlist", .create = pl_create };
+static const char *pl_describe(lv_obj_t *scr, int *level)
+{
+	(void)level;
+	return ((struct pl *)lv_obj_get_user_data(scr))->name;
+}
+
+const struct screen_ops scr_playlist = { .name = "playlist", .create = pl_create, .describe = pl_describe };
 
 struct add_ctx {
 	char **uris, **names;

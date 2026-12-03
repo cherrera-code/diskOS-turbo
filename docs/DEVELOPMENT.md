@@ -11,13 +11,15 @@ package/                  our Buildroot packages: libdisc, discd, discsys, discu
 src/common/               libdisc: settings, key/value protocol, paths, text helpers, EQ, MPD database reader, unit tests
 src/discd/                discd (DAC, charger), discctl, the ALSA hook libdisc_hook.so, discreset
 src/discsys/              discsys (system policy), the discfw command
-src/discui/               discui (LVGL UI)
+src/discui/               discui (LVGL UI), unit tests
 board/disc/               rootfs overlay (init scripts, helpers), post-build and post-image scripts, ABI check
 patches/buildroot/        patches for Buildroot itself
 patches/packages/         patches for Buildroot packages (MPD, mdnsd, glib, linux-headers, brcm-patchram-plus)
-scripts/                  PC tools: flash, USB shell, test without flashing, Wi-Fi, Bluetooth, PC build
+scripts/                  PC tools: flash, USB shell, test without flashing, Wi-Fi, Bluetooth, PC build and tests
 scripts/device/           test scripts, installed on the player in /usr/libexec/discfw-test/
+test/                     PC UI tests (pytest): harness, scenario tests, crawler, monkey
 docker/Dockerfile         build image for scripts/docker-build
+docker/hosttest.Dockerfile  PC test image for scripts/host-test --container
 docs/                     this documentation
 ```
 
@@ -151,9 +153,10 @@ All of these need the player running discfw and connected over USB.
 
 ## PC build
 
-`scripts/host-build [test|discsys|discui|all]` builds into `output/host-discfw`:
+`scripts/host-build [test|test-asan|discsys|discui|all]` builds into `output/host-discfw` (`HOST_OUT_NAME` changes the folder name):
 
-- `test`: libdisc and its unit tests (they run on every call).
+- `test`: libdisc and its unit tests (they run on every call), and the discui unit tests (`src/discui/test`).
+- `test-asan`: the libdisc unit tests with ASan and UBSan.
 - `discsys`: `discsys` with ASan and UBSan. `DISC_FAKE_HW=1` (or `--fake-hw`) runs it without the player's hardware.
 - `discui`: a headless `discui --host` (or `DISCUI_HOST=1`) with ASan and UBSan, drawing into memory. Drive it through its debug socket; `shot` saves screenshots.
 - `all`: all of the above plus `discd` and `discctl`.
@@ -168,7 +171,22 @@ Environment: `DISC_RUN_DIR` (sockets, default `/run`), `DISC_DATA_DIR` (settings
 
 `scripts/host-lyricstest [SHOT_DIR]` tests lyrics end to end the same way: generated files carry lyrics in every tag format (ID3 USLT/SYLT/TXXX, Vorbis, Opus, MP4, ASF, Matroska, APE, Lyrics3, WAV/AIFF chunks) and sidecars in legacy encodings (KOI8-R, CP866, CP1251, UTF-16, GBK, Shift-JIS, RTF and HTML documents, a CUE image), then it taps, swipes and holds in the cover/lyrics overlay. Also needs python3-mutagen. `--fixtures DIR` only writes the files (small ones, for the player). `make -C src/common test/lyricsdump` builds a host tool that runs the lookup on files or on `path\ttitle\tartist\talbumartist\ttrack\talbum` lines from stdin and prints the source, encoding and time per file.
 
-Needs: a C compiler with ASan/UBSan, make, cmake, ninja, pkg-config, rsync, and the development packages of glib-2.0 (with gio-unix), libmpdclient, libpng, libjpeg and zlib. `make br-lvgl-source` fetches the LVGL source if it is missing.
+Needs: a C compiler with ASan/UBSan, make, cmake, ninja, pkg-config, rsync, curl, and the development packages of glib-2.0 (with gio-unix), libmpdclient ≥ 2.23, libpng, libjpeg and zlib. The LVGL source is downloaded and checked against `package/lvgl/lvgl.hash` if `dl/lvgl` lacks it.
+
+### PC tests
+
+`scripts/host-test [--container] [all|unit|shell|ui|crawl|monkey] [--full] [-- PYTEST_ARGS]` runs them all; GitHub Actions runs the same on every push and pull request (`.github/workflows/test.yml`), with the long crawl and monkey runs nightly.
+
+- `--container` runs inside `docker/hosttest.Dockerfile` (Ubuntu 24.04 with libmpdclient 2.23 and MPD 0.24.8 with the player's patches, so the CUE checks pass), with podman or docker. Its objects go to `output/host-ctr`.
+- `unit`: `host-build test` and `test-asan`. `shell`: the four `host-*test` scripts above.
+- `ui`: the pytest suite in `test/`: every screen, menu, settings page and mode, against a PC MPD with null outputs, `discsys --fake-hw` and the headless UI, one fresh stack per test. A test also fails on a sanitizer report, an LVGL or GLib warning in a log, an unexpected exit, or a process that does not exit cleanly on SIGTERM. The PC builds link a sanitized libdisc. Needs python3-pytest (python3-pytest-xdist for 4 parallel workers), ffmpeg and the fonts named in the Dockerfile.
+- `crawl`: from the home screen, each screen and each settings page, taps and holds the rows and buttons it finds (a sample of long lists) and records every state it reaches. It skips actions that end the session or delete data (`DENY` in `test/harness/crawl.py`; `test_destructive.py` covers them) and resets the screen-timer and power settings it changes.
+- `monkey`: random taps, holds, swipes and rotations from a seed (`--seed N`, `MONKEY_SEED`) for 60 s (`--full`: 4 seeds × 5 min).
+- `--full`: the nightly run, deeper crawl and longer monkey.
+
+Results go to `output/host-test`: `summary.md`, JUnit files, and per test `artifacts/<test>/` with the process logs, a screenshot of every state reached, and on a failure the UI tree (`dump.txt`) and `state.txt`. `index.html` shows all screenshots; `crawl.json` lists states, edges and taps that changed nothing.
+
+The tests drive the UI through its debug socket (`discfw ui`, `src/discui/dbg.c`): besides `tap`, `swipe` and `shot`, `idle` waits until input and scrolling are done, `rows` lists the current list's rows from its model, `row N tap|hold` scrolls a row into view and presses it, `tapt`/`holdt TEXT` find a row or a visible label by text, `targets` lists what can be pressed, `at X Y` says what a press there would hit, `type TEXT` fills a text prompt, and `state` reports the screen stack, settings page, list, modal and toast. `discfw schema [PREFIX]` lists every setting with its type, page, label, range, choices, default and value.
 
 ## Tests on the player
 

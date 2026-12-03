@@ -17,7 +17,8 @@ struct vl;
 
 struct row {
 	lv_obj_t *obj, *icon, *box, *text, *sub, *right, *swatch;
-	int idx, left, right_w, width, press_x, drag_base;
+	int idx, left, right_w, width, press_x, drag_base, drag_dx, hold_idx;
+	uint32_t text_hash;
 	bool holding, dragging, has_sub;
 	struct vl *vl;
 };
@@ -34,7 +35,10 @@ struct vl {
 	uint32_t letters[MAX_LETTERS];
 	int letter_first[MAX_LETTERS];
 	int n_letters;
+	struct vl *next;
 };
+
+static struct vl *lists;
 
 static struct vl *get(lv_obj_t *root)
 {
@@ -76,6 +80,7 @@ static void drag_move(struct row *r, int dx)
 {
 	int over = lv_obj_get_width(r->text) - lv_obj_get_width(r->box), off = r->drag_base + dx;
 
+	r->drag_dx = dx;
 	if (over < 0)
 		over = 0;
 	if (off > 0)
@@ -83,6 +88,15 @@ static void drag_move(struct row *r, int dx)
 	if (off < -over)
 		off = -over;
 	lv_obj_set_style_translate_x(r->text, off, 0);
+}
+
+static void drag_restore(struct row *r)
+{
+	int base = r->drag_base;
+
+	drag_start(r);
+	r->drag_base = base;
+	drag_move(r, r->drag_dx);
 }
 
 static void row_hold(lv_event_t *e)
@@ -93,6 +107,7 @@ static void row_hold(lv_event_t *e)
 	if (code == LV_EVENT_LONG_PRESSED) {
 		r->holding = true;
 		r->dragging = false;
+		r->hold_idx = r->idx;
 		r->press_x = point_x();
 		return;
 	}
@@ -173,14 +188,27 @@ static void fit(struct row *r, int width)
 	lv_obj_set_width(r->sub, w);
 }
 
+static uint32_t hash(const char *s)
+{
+	uint32_t h = 2166136261u;
+
+	while (*s)
+		h = (h ^ (uint8_t)*s++) * 16777619u;
+	return h;
+}
+
 static void render(struct vl *vl, struct row *r, int idx, int width)
 {
 	struct vrow d = { 0 };
 	int left = 40, right_w = 0, edge = 8;
+	uint32_t h;
 
-	r->idx = idx;
-	r->holding = r->dragging = false;
 	vl->ops->row(vl->ctx, idx, &d);
+	h = hash(d.text);
+	if (r->hold_idx != idx || r->text_hash != h)
+		r->holding = r->dragging = false;
+	r->idx = idx;
+	r->text_hash = h;
 	lv_obj_set_style_translate_x(r->text, 0, 0);
 	lv_label_set_long_mode(r->text, text_mode(d.active || d.header));
 	lv_label_set_text(r->icon, d.icon ? d.icon : "");
@@ -215,6 +243,8 @@ static void render(struct vl *vl, struct row *r, int idx, int width)
 	} else {
 		lv_obj_align(r->text, LV_ALIGN_LEFT_MID, 0, 0);
 	}
+	if (r->dragging)
+		drag_restore(r);
 }
 
 static int half_width_at(int screen_y)
@@ -333,7 +363,14 @@ static void strip_touch(lv_event_t *e)
 
 static void on_delete(lv_event_t *e)
 {
-	free(lv_event_get_user_data(e));
+	struct vl *vl = lv_event_get_user_data(e);
+
+	for (struct vl **p = &lists; *p; p = &(*p)->next)
+		if (*p == vl) {
+			*p = vl->next;
+			break;
+		}
+	free(vl);
 }
 
 lv_obj_t *vlist_create(lv_obj_t *parent, const struct vlist_ops *ops, void *ctx)
@@ -342,6 +379,8 @@ lv_obj_t *vlist_create(lv_obj_t *parent, const struct vlist_ops *ops, void *ctx)
 
 	vl->ops = ops;
 	vl->ctx = ctx;
+	vl->next = lists;
+	lists = vl;
 	vl->root = lv_obj_create(parent);
 	lv_obj_remove_style_all(vl->root);
 	lv_obj_set_scrollable(vl->root, false);
@@ -451,4 +490,63 @@ int vlist_first(lv_obj_t *root)
 int vlist_count(lv_obj_t *root)
 {
 	return get(root)->count;
+}
+
+static bool under(const lv_obj_t *o, const lv_obj_t *ancestor)
+{
+	for (; o; o = lv_obj_get_parent(o))
+		if (o == ancestor)
+			return true;
+	return false;
+}
+
+lv_obj_t *vlist_top(void)
+{
+	lv_obj_t *modal = ui_modal_top(NULL, NULL);
+
+	for (struct vl *vl = lists; vl; vl = vl->next) {
+		if (modal ? !under(vl->root, modal) : lv_obj_get_screen(vl->root) != lv_screen_active())
+			continue;
+		if (lv_obj_is_visible(vl->root))
+			return vl->root;
+	}
+	return NULL;
+}
+
+void vlist_get_row(lv_obj_t *root, int idx, struct vrow *r)
+{
+	struct vl *vl = get(root);
+
+	memset(r, 0, sizeof(*r));
+	vl->ops->row(vl->ctx, idx, r);
+}
+
+bool vlist_has_hold(lv_obj_t *root)
+{
+	return get(root)->ops->hold != NULL;
+}
+
+lv_obj_t *vlist_row_obj(lv_obj_t *root, int idx)
+{
+	struct row *r = &get(root)->rows[idx % POOL];
+
+	lv_obj_update_layout(root);
+	return r->idx == idx && !lv_obj_is_hidden(r->obj) ? r->obj : NULL;
+}
+
+int vlist_row_of(const lv_obj_t *obj)
+{
+	for (struct vl *vl = lists; vl; vl = vl->next)
+		for (int i = 0; i < POOL; i++)
+			if (vl->rows[i].obj == obj)
+				return vl->rows[i].idx;
+	return -1;
+}
+
+bool vlist_is_part(const lv_obj_t *obj)
+{
+	for (struct vl *vl = lists; vl; vl = vl->next)
+		if (obj == vl->root || obj == vl->scroller || obj == vl->spacer)
+			return true;
+	return false;
 }

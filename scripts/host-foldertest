@@ -7,13 +7,14 @@
 # Usage: scripts/host-foldertest
 set -e
 TOP=$(cd "$(dirname "$0")/.." && pwd)
-UI=$TOP/output/host-discfw/src/discui/discui
+UI=$TOP/output/${HOST_OUT_NAME:-host-discfw}/src/discui/discui
 [ -x "$UI" ] || "$TOP/scripts/host-build" discui >/dev/null
 W=$(mktemp -d)
 R=$(mktemp -d -p "${XDG_RUNTIME_DIR:-/tmp}" dft.XXXX)
 M=$W/music
 pass=0
 fail=0
+skip=0
 uipid=
 
 cleanup() {
@@ -36,6 +37,14 @@ check() {
 		echo "FAIL $1"
 		echo "  got:  $2"
 		echo "  want: $3"
+	fi
+}
+cue_check() {
+	if [ "${DISC_PATCHED_MPD:-}" = 1 ]; then
+		check "$@"
+	else
+		skip=$((skip + 1))
+		echo "SKIP $1 (needs MPD with the discfw patches, DISC_PATCHED_MPD=1)"
 	fi
 }
 wait_cur() {
@@ -150,6 +159,7 @@ tone R/s3/1.flac
 start_ui() {
 	[ -n "$uipid" ] && kill "$uipid" && wait "$uipid" 2>/dev/null || true
 	printf '%s\n' "$@" > "$W/data/settings"
+	rm -f "$R/discui.starts"
 	DISC_RUN_DIR=$R DISC_DATA_DIR=$W/data DISC_MUSIC_ROOT=$M DISCUI_ROTATE=0 ASAN_OPTIONS=detect_leaks=0 \
 		"$UI" --host >> "$W/discui.log" 2>&1 &
 	uipid=$!
@@ -212,10 +222,10 @@ check "recursive order: files, then subfolders in natural order, unscanned inclu
 
 start_ui play.order=seq play.through_folders=0 play.recursive=0
 play_row K 1
-check "CUE: tracks replace the image, FILE .wav finds album.flac" "$(cur) $(q)" \
+cue_check "CUE: tracks replace the image, FILE .wav finds album.flac" "$(cur) $(q)" \
 	"K/album.cue/track0002 K/album.cue/track0001 K/album.cue/track0002 K/album.cue/track0003"
 play_row N 0
-check "embedded CUE sheet" "$(q)" "N/img.flac.cue/track0001 N/img.flac.cue/track0002 N/img.flac.cue/track0003"
+cue_check "embedded CUE sheet" "$(q)" "N/img.flac.cue/track0001 N/img.flac.cue/track0002 N/img.flac.cue/track0003"
 
 start_ui play.order=seq play.through_folders=0 play.recursive=1
 m stop
@@ -286,7 +296,7 @@ m clear
 ui goto library
 lib_scroll
 lib_menu 85 0
-check "hold Recently added: Play in album order, newer CUE albums first" \
+cue_check "hold Recently added: Play in album order, newer CUE albums first" \
 	"$(q | grep -o 'K/album.cue/track0001 K/album.cue/track0002 K/album.cue/track0003') $(q | grep -o 'L/1.flac L/2.flac$') $(q | wc -w)" \
 	"K/album.cue/track0001 K/album.cue/track0002 K/album.cue/track0003 L/1.flac L/2.flac 11"
 
@@ -415,5 +425,5 @@ if grep -qE "ERROR: AddressSanitizer|runtime error" "$W/discui.log"; then
 	echo "FAIL sanitizers"
 	grep -E "ERROR: AddressSanitizer|runtime error" "$W/discui.log" | head -5
 fi
-echo "$pass passed, $fail failed"
+echo "$pass passed, $fail failed, $skip skipped"
 [ "$fail" = 0 ]

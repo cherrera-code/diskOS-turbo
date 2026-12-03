@@ -1,0 +1,146 @@
+#!/bin/sh
+# Run the PC tests: unit tests, the host-* harnesses, the pytest UI suite, the crawler and the random-gesture run.
+# Usage: scripts/host-test [--container] [all|unit|shell|ui|crawl|monkey] [--full] [-- PYTEST_ARGS...]
+# Results: output/host-test (JUnit XML, logs, screenshots, crawl report, summary.md).
+set -u
+TOP=$(CDPATH= cd "$(dirname "$0")/.." && pwd)
+CONTAINER= PART=all FULL=
+while [ $# -gt 0 ]; do
+	case $1 in
+	--container) CONTAINER=1 ;;
+	--full) FULL=1 ;;
+	all | unit | shell | ui | crawl | monkey) PART=$1 ;;
+	--) shift; break ;;
+	*) echo "host-test: unknown argument $1" >&2; exit 2 ;;
+	esac
+	shift
+done
+
+if [ -n "$CONTAINER" ]; then
+	if [ -n "${DISC_ENGINE:-}" ]; then
+		ENGINE=$DISC_ENGINE
+	elif command -v podman > /dev/null; then
+		ENGINE=podman
+	else
+		ENGINE=docker
+	fi
+	IMAGE=${HOSTTEST_IMAGE:-}
+	if [ -z "$IMAGE" ]; then
+		IMAGE=discfw-hosttest
+		echo "host-test: preparing the $IMAGE image with $ENGINE" >&2
+		"$ENGINE" build -q -t "$IMAGE" -f "$TOP/docker/hosttest.Dockerfile" "$TOP/patches/packages/mpd" > /dev/null || exit 1
+	fi
+	USERNS="--user $(id -u):$(id -g)"
+	[ "$("$ENGINE" info -f '{{.Host.Security.Rootless}}' 2> /dev/null)" = true ] && USERNS=--userns=keep-id
+	TTY=
+	[ -t 0 ] && [ -t 1 ] && TTY=-it
+	set -- "$PART" ${FULL:+--full} -- "$@"
+	exec "$ENGINE" run --rm --init $TTY $USERNS --security-opt label=disable -v "$TOP:$TOP" -w "$TOP" -e HOME=/tmp -e CI -e GITHUB_ACTIONS -e HOST_TEST_NOBUILD -e HOST_TEST_JOBS "$IMAGE" scripts/host-test "$@"
+fi
+
+OUT=$TOP/output/host-test
+mkdir -p "$OUT"
+[ -n "${CI:-}" ] && export DISC_TEST_SLOW=1
+FAILED=
+SUMMARY=$OUT/summary.md
+
+note() { printf '%s\n' "$*" >> "$SUMMARY"; }
+step() {
+	name=$1
+	shift
+	echo "== $name" >&2
+	if "$@"; then
+		note "- ✅ $name"
+	else
+		note "- ❌ $name"
+		FAILED="$FAILED $name"
+		return 1
+	fi
+}
+
+asan_preflight() {
+	d=$(mktemp -d)
+	echo 'int main(void) { return 0; }' > "$d/t.c"
+	if ! cc -fsanitize=address -o "$d/t" "$d/t.c" 2> /dev/null || ! "$d/t" > /dev/null 2>&1; then
+		echo "host-test: AddressSanitizer binaries crash on this host. Lower the mmap randomization: sudo sysctl vm.mmap_rnd_bits=28" >&2
+		rm -rf "$d"
+		exit 1
+	fi
+	rm -rf "$d"
+}
+
+build() {
+	[ -n "${HOST_TEST_NOBUILD:-}" ] && return 0
+	"$TOP/scripts/host-build" all > "$OUT/build.log" 2>&1 || { tail -40 "$OUT/build.log" >&2; return 1; }
+}
+
+unit() {
+	"$TOP/scripts/host-build" test && "$TOP/scripts/host-build" test-asan
+}
+
+shell_tests() {
+	rc=0
+	mkdir -p "$OUT/shell"
+	for t in host-outputtest host-foldertest host-lyricstest host-airplaytest; do
+		log=$OUT/shell/$t.log
+		args=
+		case $t in host-lyricstest | host-airplaytest) args=$OUT/shell/$t-shots ;; esac
+		if "$TOP/scripts/$t" $args > "$log" 2>&1; then
+			note "  - $t: $(tail -1 "$log")"
+		else
+			note "  - $t FAILED: $(tail -1 "$log")"
+			grep -E '^FAIL' "$log" | head -20 >&2
+			tail -5 "$log" >&2
+			rc=1
+		fi
+	done
+	return $rc
+}
+
+pytest_run() {
+	name=$1
+	shift
+	xdist=
+	python3 -c 'import xdist' 2> /dev/null && xdist="-n ${HOST_TEST_JOBS:-4}"
+	tmo=
+	python3 -c 'import pytest_timeout' 2> /dev/null && tmo=--timeout=${HOST_TEST_TIMEOUT:-900}
+	(cd "$TOP/test" && python3 -m pytest $xdist $tmo --junitxml="$OUT/junit-$name.xml" "$@")
+}
+
+ui_tests() { pytest_run ui -m "not crawl and not monkey" "$@"; }
+crawl() { pytest_run crawl -m crawl ${FULL:+--full} "$@"; }
+monkey() { pytest_run monkey -m monkey ${FULL:+--full} "$@"; }
+
+clean() {
+	A=$OUT/artifacts
+	case $PART in
+	all) rm -rf "$A" "$OUT"/junit-*.xml ;;
+	ui) [ -d "$A" ] && find "$A" -mindepth 1 -maxdepth 1 ! -name 'test_crawl.py_*' ! -name 'test_monkey.py_*' -exec rm -rf {} + ;;
+	crawl | monkey) rm -rf "$A"/test_"$PART".py_* ;;
+	esac
+	rm -f "$OUT/junit-$PART.xml" "$OUT/index.html"
+}
+
+rm -f "$SUMMARY"
+clean
+note "### discfw host tests ($PART)"
+asan_preflight
+case $PART in
+unit) step unit unit ;;
+shell) step build build && step shell shell_tests ;;
+ui) step build build && step ui ui_tests "$@" ;;
+crawl) step build build && step crawl crawl "$@" ;;
+monkey) step build build && step monkey monkey "$@" ;;
+all)
+	step unit unit
+	step build build && {
+		step shell shell_tests
+		step ui ui_tests "$@"
+		step crawl crawl
+		step monkey monkey
+	}
+	;;
+esac
+[ -f "$TOP/test/harness/report.py" ] && python3 "$TOP/test/harness/report.py" "$OUT" "$PART" >> "$SUMMARY" 2> /dev/null
+cat "$SUMMARY" >&2
+[ -z "$FAILED" ]

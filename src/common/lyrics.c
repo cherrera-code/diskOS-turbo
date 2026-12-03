@@ -399,7 +399,8 @@ static void gather(struct lyr_ctx *cx, const struct lyr_query *q, const struct w
 		if (a && !strchr(a, '/') && pjoin(buf, sizeof(buf), q->root, "Lyrics", a))
 			scan_dir(cx, w, buf, W_ARTIST, c);
 	}
-	qsort(c->v, c->n, sizeof(*c->v), cand_cmp);
+	if (c->n)
+		qsort(c->v, c->n, sizeof(*c->v), cand_cmp);
 }
 
 static char *slurp(const char *path, size_t cap, size_t *n)

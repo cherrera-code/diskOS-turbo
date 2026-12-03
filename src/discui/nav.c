@@ -117,6 +117,14 @@ const char *nav_describe(char *buf, size_t len)
 	return buf;
 }
 
+const char *nav_view(int *level)
+{
+	struct entry *top = depth ? &stack[depth - 1] : NULL;
+
+	*level = 0;
+	return top && top->ops->describe ? top->ops->describe(top->scr, level) : "";
+}
+
 bool nav_goto_name(const char *name)
 {
 	for (size_t i = 0; i < sizeof(all) / sizeof(all[0]); i++)

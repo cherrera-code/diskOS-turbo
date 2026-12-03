@@ -1,42 +1,76 @@
 #!/bin/sh
-# Build discfw components for the host into output/host-discfw: unit tests, discsys --fake-hw, headless discui.
-# Usage: scripts/host-build [test|discsys|discui|all]
-set -e
+# Build discfw components for the host into output/host-discfw (HOST_OUT_NAME overrides): unit tests, discsys --fake-hw, headless discui.
+# Usage: scripts/host-build [test|test-asan|discsys|discui|all]
+set -ef
 TOP=$(cd "$(dirname "$0")/.." && pwd)
-O=$TOP/output/host-discfw
+O=$TOP/output/${HOST_OUT_NAME:-host-discfw}
 LV_VER=9.6.0
+LV_TAR=$TOP/dl/lvgl/lvgl-$LV_VER.tar.gz
+LV_PATCHES=$(find "$TOP/patches/packages/lvgl" -name '*.patch' | sort)
 J=-j$(nproc)
+SAN="-fsanitize=address,undefined"
 mkdir -p "$O"
-rsync -a --delete --exclude compile_flags.txt --filter='P discd/discd' --filter='P discd/discctl' --filter='P discd/discuac' --filter='P discd/libasound_module_pcm_disc_eq.so' --filter='P discsys/discsys' --filter='P discsys/discfw' --filter='P discui/discui' "$TOP/src/" "$O/src/"
-EXTRA="EXTRA_CFLAGS=-I$O/src/common/include -g -O0 -fsanitize=address,undefined"
-LDX="EXTRA_LDFLAGS=-L$O/src/common -fsanitize=address,undefined"
+SKIP="--exclude compile_flags.txt --exclude *.o --exclude *.a --exclude *.so --include test_*.c --exclude test_* --exclude lyricsdump"
+rsync -a --delete $SKIP --exclude /discd/discd --exclude /discd/discctl --exclude /discd/discuac --exclude /discsys/discsys --exclude /discsys/discfw --exclude /discui/discui "$TOP/src/" "$O/src/"
+EXTRA="EXTRA_CFLAGS=-I$O/src/common/include -g -O0 $SAN"
+LDX="EXTRA_LDFLAGS=-L$O/libsan $SAN"
 make -s -C "$O/src/common" $J CFLAGS="-g -O1" all test
 
+libsan() {
+	rsync -a --delete $SKIP "$TOP/src/common/" "$O/libsan/"
+	make -s -C "$O/libsan" $J CFLAGS="-g -O1 $SAN -fno-omit-frame-pointer" LDFLAGS="$SAN" libdisc.a
+}
+
 lvgl() {
-	[ "$O/lvgl/.conf" -nt "$TOP/package/lvgl/lv_conf.h" ] && [ -f "$O/lvgl/lib/liblvgl.a" ] && return
+	stamp=$( (echo "$LV_VER"; cat "$TOP/package/lvgl/lv_conf.h" $LV_PATCHES; ${CC:-cc} --version) | sha256sum | cut -d' ' -f1)
+	[ "$(cat "$O/lvgl/.stamp" 2>/dev/null)" = "$stamp" ] && [ -f "$O/lvgl/lib/liblvgl.a" ] && return
 	rm -rf "$O/lvgl-src" "$O/lvgl-build" "$O/lvgl"
 	mkdir -p "$O/lvgl-src"
-	[ -f "$TOP/dl/lvgl/lvgl-$LV_VER.tar.gz" ] || make -C "$TOP" br-lvgl-source
-	tar -xzf "$TOP/dl/lvgl/lvgl-$LV_VER.tar.gz" -C "$O/lvgl-src" --strip-components=1
+	if [ ! -f "$LV_TAR" ]; then
+		mkdir -p "$(dirname "$LV_TAR")"
+		curl -fsSL -o "$LV_TAR.part" "https://github.com/lvgl/lvgl/archive/v$LV_VER/lvgl-$LV_VER.tar.gz"
+		want=$(awk -v f="lvgl-$LV_VER.tar.gz" '$3 == f { print $2 }' "$TOP/package/lvgl/lvgl.hash")
+		echo "$want  $LV_TAR.part" | sha256sum -c --quiet
+		mv "$LV_TAR.part" "$LV_TAR"
+	fi
+	tar -xzf "$LV_TAR" -C "$O/lvgl-src" --strip-components=1
+	for p in $LV_PATCHES; do patch -s -d "$O/lvgl-src" -p1 < "$p"; done
 	cmake -S "$O/lvgl-src" -B "$O/lvgl-build" -G Ninja -DCMAKE_BUILD_TYPE=Debug -DCMAKE_INSTALL_PREFIX="$O/lvgl" -DCMAKE_INSTALL_LIBDIR=lib \
 		-DLV_BUILD_CONF_PATH="$TOP/package/lvgl/lv_conf.h" -DLV_BUILD_INSTALL=ON -DLV_FETCH_DEPENDENCIES=OFF \
 		-DCONFIG_LV_BUILD_EXAMPLES=OFF -DCONFIG_LV_BUILD_DEMOS=OFF -DCONFIG_LV_USE_THORVG=OFF \
 		-DCONFIG_LV_USE_THORVG_INTERNAL=OFF -DBUILD_SHARED_LIBS=OFF > "$O/lvgl-cmake.log"
 	cmake --build "$O/lvgl-build" > "$O/lvgl-build.log"
 	cmake --install "$O/lvgl-build" > /dev/null
-	touch "$O/lvgl/.conf"
+	rm -rf "$O/lvgl-src" "$O/lvgl-build"
+	echo "$stamp" > "$O/lvgl/.stamp"
 }
 
 discui() {
 	lvgl
+	libsan
 	make -s -C "$O/src/discui" $J host "$EXTRA" "$LDX" HOST_LVGL="$O/lvgl" LV_CONF_DIR="$TOP/package/lvgl"
 }
 
+discui_test() {
+	lvgl
+	libsan
+	make -s -C "$O/src/discui/test" $J test "$EXTRA" "$LDX" HOST_LVGL="$O/lvgl" LV_CONF_DIR="$TOP/package/lvgl"
+}
+
 case "${1:-all}" in
-test) ;;
-discsys) make -s -B -C "$O/src/discsys" $J "$EXTRA" "$LDX" ;;
+test) if [ -d "$O/src/discui/test" ]; then discui_test; fi ;;
+test-asan)
+	A=$O/asan
+	rsync -a --delete $SKIP "$TOP/src/common/" "$A/"
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 make -s -C "$A" $J CFLAGS="-g -O1 $SAN -fno-omit-frame-pointer" LDFLAGS="$SAN" all test
+	;;
+discsys)
+	libsan
+	make -s -B -C "$O/src/discsys" $J "$EXTRA" "$LDX"
+	;;
 discui) discui ;;
 all)
+	libsan
 	make -s -B -C "$O/src/discd" $J "$EXTRA" "$LDX" discd discctl discuac
 	make -s -B -C "$O/src/discd" "EXTRA_CFLAGS=-I$O/src/common/include -g" "EXTRA_LDFLAGS=-L$O/src/common" libasound_module_pcm_disc_eq.so
 	make -s -B -C "$O/src/discsys" $J "$EXTRA" "$LDX"

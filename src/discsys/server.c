@@ -90,6 +90,7 @@ static void snapshot(struct client *cl, const char *tag)
 	kv_int(&b, "locked", sys.locked);
 	kv_int(&b, "vol", sys.volume);
 	kv_str(&b, "out", output_name(sys.output));
+	kv_int(&b, "mpd", mpdc_connected());
 	output_usb_fields(&b);
 	kv_str(&b, "btdev", sys.bt_dev);
 	kv_str(&b, "btname", sys.bt_name);
@@ -173,8 +174,8 @@ static void handle(struct client *cl, char *line)
 			err(cl, "invalid value");
 		else
 			ok(cl);
-	} else if (!strcmp(cmd, "list")) {
-		cfg_list(&b, a1);
+	} else if (!strcmp(cmd, "list") || !strcmp(cmd, "schema")) {
+		(cmd[0] == 'l' ? cfg_list : cfg_schema)(&b, a1);
 		lc_puts(&cl->c, b.s ? b.s : "");
 		kv_free(&b);
 		ok(cl);

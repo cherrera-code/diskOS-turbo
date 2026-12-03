@@ -10,7 +10,7 @@
 #include <unistd.h>
 
 #define SAVE_DELAY_S 2
-#define ZONES "/usr/share/discfw/zones.tsv"
+#define ZONES disc_share_path("zones.tsv")
 #define APPLY_HELPER "/usr/libexec/discfw/apply"
 #define TIME_MAX 2145916799L
 
@@ -223,6 +223,34 @@ void cfg_list(struct kvbuf *out, const char *pfx)
 		kv_str(&b, "key", d->key);
 		kv_str(&b, "val", set_get(d->key));
 		kv_str(&b, "def", d->def);
+		kv_end(&b);
+		kv_append(out, b.s);
+		kv_free(&b);
+	}
+}
+
+void cfg_schema(struct kvbuf *out, const char *pfx)
+{
+	static const char *const types[] = { "bool", "int", "enum", "str" };
+
+	for (int i = 0; i < set_ndefs; i++) {
+		const struct set_def *d = &set_defs[i];
+		struct kvbuf b;
+		if (pfx && *pfx && !prefix(d->key, pfx))
+			continue;
+		kv_init(&b);
+		kv_raw(&b, "=");
+		kv_str(&b, "key", d->key);
+		kv_str(&b, "type", types[d->type]);
+		kv_str(&b, "page", d->page ? d->page : "");
+		kv_str(&b, "label", d->label ? d->label : "");
+		kv_str(&b, "unit", d->unit ? d->unit : "");
+		kv_int(&b, "min", d->min);
+		kv_int(&b, "max", d->max);
+		kv_int(&b, "step", d->step);
+		kv_str(&b, "choices", d->choices ? d->choices : "");
+		kv_str(&b, "def", d->def);
+		kv_str(&b, "val", set_get(d->key));
 		kv_end(&b);
 		kv_append(out, b.s);
 		kv_free(&b);

@@ -124,6 +124,7 @@ int disp_shot(const char *path);
 void input_init(void);
 void input_inject(int x, int y, bool pressed);
 void input_set_back_handler(bool (*cb)(void));
+bool input_busy(void);
 
 void sysc_init(void);
 void sysc_send(const char *fmt, ...) __attribute__((format(printf, 1, 2)));

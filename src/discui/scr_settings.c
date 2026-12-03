@@ -3,6 +3,7 @@
 
 #include <disc/conn.h>
 #include <disc/kv.h>
+#include <disc/paths.h>
 #include <disc/settings.h>
 #include <arpa/inet.h>
 #include <ctype.h>
@@ -18,7 +19,7 @@
 #include <time.h>
 #include <unistd.h>
 
-#define ZONES "/usr/share/discfw/zones.tsv"
+#define ZONES disc_share_path("zones.tsv")
 #define MAX_ROWS 96
 
 struct page_def {
@@ -875,4 +876,10 @@ const char *settings_page_id(void)
 	return p->id;
 }
 
-const struct screen_ops scr_settings_page = { .name = "settings_page", .create = page_create };
+static const char *page_describe(lv_obj_t *scr, int *level)
+{
+	(void)level;
+	return ((struct spage *)lv_obj_get_user_data(scr))->id;
+}
+
+const struct screen_ops scr_settings_page = { .name = "settings_page", .create = page_create, .describe = page_describe };

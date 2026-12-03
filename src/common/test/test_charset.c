@@ -7,6 +7,12 @@
 #include <string.h>
 #include <time.h>
 
+#ifdef __SANITIZE_ADDRESS__
+#define MAX_DETECT_MS 2000
+#else
+#define MAX_DETECT_MS 100
+#endif
+
 static const struct {
 	const char *lang, *text, *cs;
 } samples[] = {
@@ -264,7 +270,7 @@ int main(void)
 		clock_gettime(CLOCK_MONOTONIC, &b);
 		double ms = (b.tv_sec - a.tv_sec) * 1e3 + (b.tv_nsec - a.tv_nsec) / 1e6;
 		printf("charset: 64 KB CP1251 detected in %.1f ms\n", ms);
-		CHECK(ms < 100);
+		CHECK(ms < MAX_DETECT_MS * (getenv("DISC_TEST_SLOW") ? 10 : 1));
 		free(one);
 		free(big);
 	}

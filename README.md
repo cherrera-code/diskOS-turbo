@@ -278,4 +278,4 @@ Both keep FiiO's kernel and write only `mtd2`, so both go back to stock the same
 
 discfw's own files are under the GNU General Public License v3.0 or later ([LICENSE](LICENSE)). The patches in `patches/` follow the licenses of the projects they patch. Downloaded parts keep their own licenses; `make br-legal-info` lists them.
 
-Bug reports and pull requests are welcome. Please test changes on a real player and say how you tested.
+Bug reports and pull requests are welcome. Please test changes on a real player and say how you tested. `scripts/host-test --container` runs the unit, UI and crawl tests on a PC, as CI does ([DEVELOPMENT.md](docs/DEVELOPMENT.md#pc-tests)).

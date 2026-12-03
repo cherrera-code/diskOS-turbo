@@ -549,7 +549,13 @@ void folders_open_at(const char *path, const char *select_name)
 	nav_open(&scr_folders, arg);
 }
 
-const struct screen_ops scr_folders = { .name = "folders", .create = create, .back = back };
+static const char *describe(lv_obj_t *scr, int *level)
+{
+	(void)level;
+	return ((struct folders *)lv_obj_get_user_data(scr))->path;
+}
+
+const struct screen_ops scr_folders = { .name = "folders", .create = create, .back = back, .describe = describe };
 
 void folders_open_uri(const char *uri)
 {

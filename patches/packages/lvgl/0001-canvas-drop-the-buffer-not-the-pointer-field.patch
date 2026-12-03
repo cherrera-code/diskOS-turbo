@@ -1,0 +1,29 @@
+From: discfw
+Subject: [PATCH] canvas, qrcode: drop the draw buffer from the image cache, not the pointer field
+
+lv_canvas_destructor passed &canvas->draw_buf to lv_image_cache_drop, so the
+cache read the low byte of the pointer as an image magic: "invalid magic"
+errors, or a lookup as a file name or symbol. The qrcode destructor frees the
+buffer before the canvas destructor runs, so it now clears the pointer too.
+---
+--- a/src/widgets/canvas/lv_canvas.c
++++ b/src/widgets/canvas/lv_canvas.c
+@@ -469,7 +469,7 @@
+     lv_canvas_t * canvas = (lv_canvas_t *)obj;
+     if(canvas->draw_buf == NULL) return;
+ 
+-    lv_image_cache_drop(&canvas->draw_buf);
++    lv_image_cache_drop(canvas->draw_buf);
+ }
+ static bool layer_is_descendant(const lv_layer_t * layer, const lv_layer_t * ancestor)
+ {
+--- a/src/widgets/qrcode/lv_qrcode.c
++++ b/src/widgets/qrcode/lv_qrcode.c
+@@ -250,6 +250,7 @@
+ 
+     /*@fixme destroy buffer in cache free_cb.*/
+     lv_draw_buf_destroy(draw_buf);
++    qrcode->canvas.draw_buf = NULL;
+ }
+ 
+ static void lv_qrcode_event(const lv_obj_class_t * class_p, lv_event_t * e)
