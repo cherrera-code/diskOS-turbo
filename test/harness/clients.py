@@ -65,6 +65,8 @@ class SysWatch:
         self.cond = threading.Condition()
         self.stop = False
         self.conns = 0
+        self.synced = 0
+        self.c = None
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
 
@@ -74,6 +76,8 @@ class SysWatch:
             try:
                 c.connect(wait=2.0)
                 c.sock.sendall(b"hello\n")
+                with self.cond:
+                    self.c = c
                 while not self.stop:
                     try:
                         line = c.readline(timeout=0.5)
@@ -82,12 +86,17 @@ class SysWatch:
                     with self.cond:
                         if line.startswith("!"):
                             self.events.append((time.monotonic(), line.partition(" ")[0][1:], parse_kv(line)))
+                        elif line.startswith("ok key="):
+                            self.synced += 1
                         elif line.startswith("ok"):
                             self.conns += 1
                         self.cond.notify_all()
             except (OSError, ConnectionError):
                 time.sleep(0.2)
             finally:
+                with self.cond:
+                    self.c = None
+                    self.cond.notify_all()
                 c.close()
 
     def close(self):
@@ -101,6 +110,15 @@ class SysWatch:
 
     def mark(self):
         with self.cond:
+            c, want = self.c, self.synced + 1
+        if c:
+            try:
+                c.sock.sendall(b"get power.battery\n")
+            except OSError:
+                c = None
+        with self.cond:
+            if c and not self.cond.wait_for(lambda: self.synced >= want or self.c is not c, 5.0):
+                raise TimeoutError("discsys event watcher: no reply to the sync request")
             return len(self.events)
 
     def since(self, mark, name=None):

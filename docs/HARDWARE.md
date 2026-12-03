@@ -64,6 +64,7 @@ FiiO's update files are signed (ECDSA P-256), so the normal updater does not ins
 - The SoC is the I2S master: BCLK = 64 × sample rate, only during a stream. Each DAC makes its own master clock from a 22.5792 MHz crystal with its PLL.
 - The two CS43131 are in mono mode: one chip per channel, each driving its A/B outputs as + and −. This gives the 4.4 mm balanced output. The 3.5 mm output is single-ended.
 - Plug detect: 3.5 mm = GPIO PB20 (high while a plug is in); 4.4 mm = the SoC's ADC ([STOCK_KERNEL.md](STOCK_KERNEL.md#adc-jack-and-usb-detection)).
+- Headset (inline remote) buttons on the 3.5 mm jack can't be read: pressing them changes no ADC channel or GPIO pin and raises no interrupt (stock firmware has no support either).
 - S/PDIF (coaxial) out: the SoC's own transmitter on PC14 shares the 3.5 mm jack. It works while the DAC amps are off.
 - DAC GPIOs: PA12 reset, PB05 analog mute, PB08 DAC power, PB09 and PB12 output amplifier enable. The stock driver owns them.
 - PCM from 32 kHz to 384 kHz. The DACs also support DSD; discfw does not use it.
