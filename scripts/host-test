@@ -30,7 +30,7 @@ if [ -n "$CONTAINER" ]; then
 		echo "host-test: preparing the $IMAGE image with $ENGINE" >&2
 		"$ENGINE" build -q -t "$IMAGE" -f "$TOP/docker/hosttest.Dockerfile" "$TOP/patches/packages/mpd" > /dev/null || exit 1
 	fi
-	USERNS="--user $(id -u):$(id -g)"
+	USERNS="--user $(id -u):$(id -g) -v /etc/passwd:/etc/passwd:ro -v /etc/group:/etc/group:ro"
 	[ "$("$ENGINE" info -f '{{.Host.Security.Rootless}}' 2> /dev/null)" = true ] && USERNS=--userns=keep-id
 	TTY=
 	[ -t 0 ] && [ -t 1 ] && TTY=-it
