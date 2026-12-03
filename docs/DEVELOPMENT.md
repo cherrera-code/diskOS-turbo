@@ -117,7 +117,7 @@ It runs `make` in a Debian 12 container as your user. The checkout is mounted at
 
 ### Builds on GitHub
 
-`.github/workflows/build.yml` builds the image in the container (`scripts/docker-build`), tests and builds the flasher app for Linux, macOS and Windows, and checks the image with the built flasher. On every push to `master` the result replaces the [nightly release](https://github.com/olegantonyan/discfw/releases/tag/nightly): the image `discfw-DATE-COMMIT.squashfs` (the build's `rootfs.squashfs`; date and commit from its `/etc/discfw-release`), the flasher files and `sha256sums.txt`. On any other branch, start it by hand (Actions → build → Run workflow, or `gh workflow run build.yml --ref BRANCH`): the files stay in the run's artifacts, and the release does not change. `dl/` and ccache are cached between runs.
+`.github/workflows/build.yml` builds the image in the container (`scripts/docker-build`), tests and builds the flasher app for Linux, macOS and Windows, and checks the image with the built flasher. On every push to `master` the result replaces the [nightly release](https://github.com/olegantonyan/discfw/releases/tag/nightly): the image `discfw-DATE-COMMIT.squashfs` (the build's `rootfs.squashfs`; date and commit from its `/etc/discfw-release`), the flasher files and `sha256sums.txt`. It also runs on every pull request (the image is built from the PR's own commit), and by hand on any branch (Actions → build → Run workflow, or `gh workflow run build.yml --ref BRANCH`; this works once `build.yml` is on `master`). There the files stay in the run's artifacts, and the release does not change. `dl/` and ccache are cached between runs.
 
 ## Flash with scripts
 

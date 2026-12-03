@@ -3,11 +3,12 @@ name: build
 on:
   push:
     branches: [master]
+  pull_request:
   workflow_dispatch:
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   flasher-test:
@@ -87,10 +88,13 @@ jobs:
     timeout-minutes: 340
     env:
       DISC_ENGINE: docker
+      SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - name: free disk space
         run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.SHA }}
       - uses: actions/cache@v4
         with:
           path: dl
@@ -105,7 +109,7 @@ jobs:
       - name: name the image
         run: |
           read -r _ stamp commit _ < output/target/etc/discfw-release
-          [ "$commit" = "${GITHUB_SHA::7}" ] || { echo "image commit '$commit', expected ${GITHUB_SHA::7}"; exit 1; }
+          [ "$commit" = "${SHA::7}" ] || { echo "image commit '$commit', expected ${SHA::7}"; exit 1; }
           day=${stamp%%T*}
           mkdir -p dist
           cp output/images/rootfs.squashfs "dist/discfw-${day//-/}-$commit.squashfs"
