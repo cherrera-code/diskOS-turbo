@@ -1,5 +1,4 @@
 menu "Snowsky Disc"
-source "$BR2_EXTERNAL_DISC_PATH/package/disc-stock-blobs/Config.in"
 source "$BR2_EXTERNAL_DISC_PATH/package/lvgl/Config.in"
 source "$BR2_EXTERNAL_DISC_PATH/package/font-droid-fallback/Config.in"
 source "$BR2_EXTERNAL_DISC_PATH/package/libldac/Config.in"

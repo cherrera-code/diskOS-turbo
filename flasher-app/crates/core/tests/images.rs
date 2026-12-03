@@ -77,7 +77,7 @@ fn rejects_non_images() {
 
 #[test]
 fn stock_decrypts_from_fiio_zip() {
-    let Some(zip) = existing("dl/disc-stock-blobs/SNOWSKY_DISC_update_20260909_v257.zip") else { return };
+    let Some(zip) = existing("dl/stock/SNOWSKY_DISC_update_20260909_v257.zip") else { return };
     if std::env::var_os("DISCFW_SLOW_TESTS").is_none() {
         eprintln!("skipped: set DISCFW_SLOW_TESTS=1 (decrypts 80 MB)");
         return;

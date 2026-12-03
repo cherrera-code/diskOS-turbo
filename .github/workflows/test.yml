@@ -9,7 +9,7 @@ on:
       - "scripts/host-*"
       - "test/**"
       - "package/lvgl/**"
-      - "package/disc-stock-blobs/blobs.tsv"
+      - "board/disc/rootfs-overlay/usr/share/discfw/blobs.tsv"
       - "patches/packages/mpd/**"
       - "patches/packages/lvgl/**"
       - "docker/hosttest.Dockerfile"

@@ -71,7 +71,7 @@ Settings → About: the build time and git commit (also in `/etc/discfw-release`
 ## Music and library
 
 - Put music on a microSD card (exFAT or FAT32), with a card reader or in [USB storage mode](#modes). The player mounts it read-only at `/media/sd`.
-- Formats: see [README](../README.md#formats). PCM from 32 kHz to 384 kHz; other rates are resampled to 44.1 kHz. M3U files on the card are not shown.
+- Formats: see [README](../README.md#status). PCM from 32 kHz to 384 kHz; other rates are resampled to 44.1 kHz. M3U files on the card are not shown.
 - The library is MPD's database in `/usr/data/discfw/mpd/`. `lib.scan` sets when it scans: when the card changes (default), on every mount, or only by hand. Scans run at low priority and never while the card is out.
 - On the player: `discfw library scan` (new and changed files), `discfw library rescan` (everything), `discfw library reset` (delete the database).
 - After an update that adds tags (`metadata_to_use` in `mpd-run`), MPD rebuilds the database once.

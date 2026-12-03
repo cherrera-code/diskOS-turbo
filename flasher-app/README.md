@@ -17,7 +17,7 @@ After a full write, unplug USB and hold Power for about 6 seconds.
 All tasks write only the system partition (`mtd2`). The boot loader, the kernels and the recovery system are never
 written. If a write fails, write again in mask-ROM mode.
 
-Ready-made binaries: the [nightly release](https://github.com/olegantonyan/discfw/releases/tag/nightly) (built on every push to `master`).
+Ready-made binaries and the discfw image `discfw-DATE-COMMIT.squashfs`: the [nightly release](https://github.com/olegantonyan/discfw/releases/tag/nightly) (built on every push to `master`).
 
 ## Commands
 
@@ -31,7 +31,7 @@ discfw-flasher udev --install     Linux: allow USB access without root
 discfw-flasher gui IMAGE          open the window with an image already chosen
 ```
 
-`IMAGE` is `output/images/rootfs.squashfs`. Add `--yes` to skip the question before a write.
+`IMAGE` is a discfw image (`*.squashfs`): `discfw-DATE-COMMIT.squashfs` from the nightly release, or `output/images/rootfs.squashfs` from your own build. Instead of `IMAGE`, `--latest` downloads the newest image from GitHub. Add `--yes` to skip the question before a write.
 
 ## How a full write works
 

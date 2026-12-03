@@ -1,6 +1,6 @@
 #!/bin/sh
+# FiiO's modules and radio firmware come from the recovery partition (mtd4, V2.57 r18 on every Disc discfw installs
+# on), mounted read-only at /fiio until shutdown.
 [ "$1" = start ] || exit 0
-cd /lib/modules/4.4.94/fiio || exit 1
-for m in utils soc_utils soc_msc; do
-	grep -q "^$m " /proc/modules || sh ./$m.sh
-done
+grep -q ' /fiio ' /proc/mounts || mount -t squashfs -o ro /dev/mtdblock_bbt_ro4 /fiio || { logger -t fiio "recovery partition not mounted"; exit 1; }
+/usr/libexec/discfw/fiio-insmod utils soc_utils soc_msc

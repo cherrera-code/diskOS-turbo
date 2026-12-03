@@ -191,7 +191,7 @@ impl Flasher {
         let dialog = if zip {
             rfd::AsyncFileDialog::new().set_title("Choose FiiO's V2.57 update").add_filter("FiiO update (zip)", &["zip"])
         } else {
-            rfd::AsyncFileDialog::new().set_title("Choose a discfw image").add_filter("discfw image (rootfs.squashfs)", &["squashfs"])
+            rfd::AsyncFileDialog::new().set_title("Choose a discfw image").add_filter("discfw image (*.squashfs)", &["squashfs"])
         };
         cx.spawn(async move |this, cx| {
             let Some(file) = dialog.pick_file().await else { return };
@@ -439,7 +439,7 @@ impl Flasher {
         let heading = if self.action == Action::Install { "Install discfw" } else { "Update discfw" };
         d = d
             .child(title(heading))
-            .child(muted("Choose the discfw image (rootfs.squashfs)."))
+            .child(muted("Choose the discfw image: discfw-DATE-COMMIT.squashfs from the nightly release, or rootfs.squashfs from your own build."))
             .child(
                 div()
                     .flex()

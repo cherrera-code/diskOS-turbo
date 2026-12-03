@@ -220,7 +220,7 @@ class Stack:
             f.writelines(f"{k}={v}\n" for k, v in self.settings.items())
         shutil.copy(self.db, f"{self.data}/mpd/database")
         shutil.copy(os.path.join(TOP, "src", "discsys", "zones.tsv"), self.share)
-        shutil.copy(os.path.join(TOP, "package", "disc-stock-blobs", "blobs.tsv"), self.share)
+        shutil.copy(os.path.join(TOP, "board", "disc", "rootfs-overlay", "usr", "share", "discfw", "blobs.tsv"), self.share)
         with open(f"{self.share}/packages.tsv", "w") as f:
             f.write(PACKAGES_TSV)
         if self.wifi:

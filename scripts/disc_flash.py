@@ -53,7 +53,9 @@ def check_image(path):
 
 def check_stock():
     if not os.path.isfile(STOCK_IMG):
-        die(f"no stock image at {STOCK_IMG} (run make); without it there is no way back to stock")
+        print(f"no {STOCK_IMG}: building it from FiiO's V2.57 update file (the way back to stock)", flush=True)
+        if subprocess.run([os.path.join(OS_DIR, "scripts", "disc-stock-image")]).returncode != 0:
+            die(f"could not build {STOCK_IMG}; without it there is no way back to stock")
     if os.path.getsize(STOCK_IMG) != SIZE:
         die(f"{STOCK_IMG} must be exactly {SIZE} bytes")
     h = hashlib.sha256()

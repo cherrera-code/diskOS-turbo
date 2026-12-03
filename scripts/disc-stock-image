@@ -1,0 +1,29 @@
+#!/bin/sh
+# FiiO's stock V2.57 root file system padded to 96 MiB (output/images/stock-rootfs-v257-96M.bin, for disc-flash stock),
+# rebuilt from FiiO's official update file (downloaded to dl/stock/, decrypted, SHA-256 checked). Needs curl, unzip and
+# OpenSSL 1.1.1 or newer.
+set -e
+cd "$(dirname "$0")/.."
+ZIP=SNOWSKY_DISC_update_20260909_v257.zip
+URL=https://fiio-firmware.fiio.net/DISC/$ZIP
+ZIP_SHA256=2bfad000609440bcbf492468e9e5f8f3d5e0bade797323431a15b5755688bfcf
+ROOTFS_SHA256=111e4dd7ee3d7ff91ba7e61181690be7ffd22bd1bbd13ad513f5f015ffb302ae
+OUT=output/images/stock-rootfs-v257-96M.bin
+zip=dl/stock/$ZIP
+
+mkdir -p dl/stock output/images
+if ! echo "$ZIP_SHA256  $zip" | sha256sum -c - > /dev/null 2>&1; then
+	curl -fL -o "$zip.part" "$URL"
+	echo "$ZIP_SHA256  $zip.part" | sha256sum -c -
+	mv "$zip.part" "$zip"
+fi
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+unzip -q -d "$tmp" "$zip" 'main_os/ota_v*/rootfs.squashfs.*.enc'
+for f in $(cd "$tmp"/main_os/ota_v* && ls rootfs.squashfs.[0-9]*.enc | sort -t. -k3,3n); do
+	openssl enc -d -aes-256-cbc -pbkdf2 -k fo123 -in "$tmp"/main_os/ota_v*/"$f"
+done > "$tmp/rootfs"
+echo "$ROOTFS_SHA256  $tmp/rootfs" | sha256sum -c -
+truncate -s 100663296 "$tmp/rootfs"
+mv "$tmp/rootfs" "$OUT"
+echo "disc-stock-image: $OUT"

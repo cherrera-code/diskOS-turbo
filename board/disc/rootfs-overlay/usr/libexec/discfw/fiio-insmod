@@ -1,0 +1,13 @@
+#!/bin/sh
+# Load FiiO's kernel modules from the recovery partition (S11modules mounts it at /fiio), SHA-256 checked, with the
+# parameters of FiiO's V2.57 scripts. Usage: fiio-insmod NAME...
+for m; do
+	grep -q "^$m " /proc/modules && continue
+	f=module_driver/$m.ko
+	sum=$(grep "  $f\$" /etc/fiio/sha256)
+	if [ -z "$sum" ] || ! echo "$sum" | (cd /fiio && sha256sum -c -s); then
+		logger -t fiio "$f: missing or wrong SHA-256, not loaded"
+		exit 1
+	fi
+	insmod /fiio/$f $(awk -v m="$m" '$1 == m { $1 = ""; print }' /etc/fiio/modules) || { logger -t fiio "$f: insmod failed"; exit 1; }
+done

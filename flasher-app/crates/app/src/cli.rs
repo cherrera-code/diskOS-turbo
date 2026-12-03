@@ -21,9 +21,9 @@ pub struct Cli {
 pub enum Cmd {
     /// Full write over USB in mask-ROM mode (power off, hold Volume Down, plug USB)
     Install {
-        /// discfw rootfs image (rootfs.squashfs); omit with --latest
+        /// discfw image (*.squashfs); omit with --latest
         image: Option<PathBuf>,
-        /// download the latest release from GitHub
+        /// download the newest discfw image from GitHub (nightly included)
         #[arg(long, conflicts_with = "image")]
         latest: bool,
         /// rewrite blocks even when they already hold the same data
@@ -65,7 +65,11 @@ pub enum Cmd {
         dump: Option<PathBuf>,
     },
     /// Check an image file (no device needed)
-    Check { image: PathBuf },
+    Check {
+        image: Option<PathBuf>,
+        #[arg(long, conflicts_with = "image")]
+        latest: bool,
+    },
     /// Open the window with an image already chosen
     #[cfg(feature = "gui")]
     Gui { image: Option<PathBuf> },
@@ -122,7 +126,7 @@ fn resolve(image: Option<PathBuf>, latest: bool, rep: &Reporter) -> Result<Image
     let path = match (image, latest) {
         (Some(p), _) => p,
         (None, true) => {
-            rep.stage("Looking up the latest discfw release");
+            rep.stage("Looking up the newest discfw image");
             let r = release::latest()?;
             rep.log(format!("{} ({}), {}", r.tag, r.published, r.asset));
             release::download(&r, rep)?
@@ -146,9 +150,9 @@ fn full_write(img: &Image, skip_same: bool, yes: bool, rep: &Reporter) -> Result
 pub fn run(cmd: Cmd) -> Result<(), Error> {
     let rep = reporter();
     match cmd {
-        Cmd::Check { image } => {
-            let img = image::open(&image)?;
-            println!("{}: {}\nsha256 {}", image.display(), img.describe(), img.sha256);
+        Cmd::Check { image, latest } => {
+            let img = resolve(image, latest, &rep)?;
+            println!("{}: {}\nsha256 {}", img.path.display(), img.describe(), img.sha256);
             if let Flavor::Discfw { .. } = img.flavor {
                 println!("update over USB serial: {}", if img.has_discflash { "yes" } else { "no (no /usr/sbin/discflash)" });
             }

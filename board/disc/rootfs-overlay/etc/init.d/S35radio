@@ -23,10 +23,12 @@ wait_for() {
 	return 1
 }
 
-insmod_dhd() { (cd /lib/modules/4.4.94/fiio && sh ./bcmdhd.sh) 2>/dev/null; }
+insmod_dhd() { /usr/libexec/discfw/fiio-insmod bcmdhd 2>/dev/null; }
+firmware_ok() { grep '  lib/firmware/' /etc/fiio/sha256 | (cd /fiio && sha256sum -c -s) || { logger -t fiio "radio firmware: missing or wrong SHA-256"; return 1; }; }
 
 driver() {
 	if ! grep -q '^bcmdhd ' /proc/modules; then
+		firmware_ok || return 1
 		insmod_dhd || { sync; echo 3 > /proc/sys/vm/drop_caches; echo 1 > /proc/sys/vm/compact_memory; insmod_dhd; } || return 1
 	fi
 	wait_for /sys/class/net/wlan0

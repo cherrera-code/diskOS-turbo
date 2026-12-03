@@ -7,7 +7,7 @@ mark=$(up)
 klog() { dmesg | awk -v m="$mark" -F'[][]' '$2 + 0 >= m' | grep -viE 'period=|duty=|baic|as_dma|android_work' | tail -${1:-25}; }
 echo "== bcmdhd"
 if ! grep -q '^bcmdhd ' /proc/modules; then
-	(cd /lib/modules/4.4.94/fiio && sh ./bcmdhd.sh) || echo "insmod failed"
+	/usr/libexec/discfw/fiio-insmod bcmdhd || echo "insmod failed"
 fi
 for i in $(seq 1 50); do [ -e /sys/class/net/wlan0 ] && break; sleep 0.2; done
 klog 30

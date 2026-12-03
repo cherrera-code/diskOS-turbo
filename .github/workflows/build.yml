@@ -1,34 +1,34 @@
-name: flasher
+name: build
 
 on:
   push:
     branches: [master]
-  pull_request:
-    paths: ["flasher-app/**", ".github/workflows/flasher.yml"]
   workflow_dispatch:
 
 concurrency:
-  group: flasher-${{ github.ref }}
-  cancel-in-progress: true
-
-defaults:
-  run:
-    working-directory: flasher-app
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  test:
+  flasher-test:
     runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: flasher-app
     steps:
       - uses: actions/checkout@v7
       - run: rustup update stable && rustup default stable
       - run: cargo test -p discfw-flasher-core --locked
       - run: make -C writer test
 
-  linux:
+  flasher-linux:
     strategy:
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: flasher-app
     steps:
       - uses: actions/checkout@v7
       - run: scripts/build-linux
@@ -42,8 +42,11 @@ jobs:
           name: discfw-flasher-linux-${{ runner.arch }}
           path: flasher-app/target/dist/*.tar.gz
 
-  macos:
+  flasher-macos:
     runs-on: macos-15
+    defaults:
+      run:
+        working-directory: flasher-app
     steps:
       - uses: actions/checkout@v7
       - run: rustup update stable && rustup default stable && rustup target add aarch64-apple-darwin x86_64-apple-darwin
@@ -61,8 +64,11 @@ jobs:
           name: discfw-flasher-macos
           path: flasher-app/target/dist/discfw-flasher-macos.zip
 
-  windows:
+  flasher-windows:
     runs-on: windows-2025
+    defaults:
+      run:
+        working-directory: flasher-app
     env:
       RUSTFLAGS: -C target-feature=+crt-static
     steps:
@@ -76,28 +82,70 @@ jobs:
           name: discfw-flasher-windows
           path: flasher-app/target/dist/discfw-flasher-windows-x86_64.exe
 
-  nightly:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
-    needs: [test, linux, macos, windows]
+  firmware:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    env:
+      DISC_ENGINE: docker
+    steps:
+      - name: free disk space
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL && df -h /
+      - uses: actions/checkout@v7
+      - uses: actions/cache@v4
+        with:
+          path: dl
+          key: firmware-dl-${{ hashFiles('Makefile', 'configs/disc_defconfig', 'package/**', 'patches/buildroot/**') }}
+          restore-keys: firmware-dl-
+      - uses: actions/cache@v4
+        with:
+          path: ~/.buildroot-ccache
+          key: firmware-ccache-${{ github.run_id }}
+          restore-keys: firmware-ccache-
+      - run: scripts/docker-build
+      - name: name the image
+        run: |
+          read -r _ stamp commit _ < output/target/etc/discfw-release
+          [ "$commit" = "${GITHUB_SHA::7}" ] || { echo "image commit '$commit', expected ${GITHUB_SHA::7}"; exit 1; }
+          day=${stamp%%T*}
+          mkdir -p dist
+          cp output/images/rootfs.squashfs "dist/discfw-${day//-/}-$commit.squashfs"
+          ls -l dist
+          df -h /
+      - uses: actions/upload-artifact@v7
+        with:
+          name: discfw-image
+          path: dist/*.squashfs
+          if-no-files-found: error
+
+  release:
+    needs: [flasher-test, flasher-linux, flasher-macos, flasher-windows, firmware]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
-    defaults:
-      run:
-        working-directory: .
     steps:
       - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
-      - env:
+      - name: check the image with the flasher
+        run: |
+          mkdir flasher
+          tar -C flasher -xzf dist/discfw-flasher-linux-x86_64.tar.gz
+          flasher/discfw-flasher check dist/discfw-*.squashfs
+      - name: publish the nightly release
+        if: github.ref == 'refs/heads/master'
+        env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
           cd dist
+          image=$(ls discfw-*.squashfs)
           sha256sum -- * > sha256sums.txt
           cat > notes.md <<EOF
-          Built from ${GITHUB_SHA} on every push to master. No discfw image yet; build one with \`make\` (see README).
+          Built from ${GITHUB_SHA} on every push to master.
+
+          - \`${image}\`: the discfw image. Install it with discfw-flasher: \`discfw-flasher install ${image}\`, or \`discfw-flasher install --latest\`. The player must run FiiO's stock firmware V2.57.
+          - \`discfw-flasher-*\`: the flasher for Linux, macOS and Windows.
           EOF
           gh release delete nightly --yes --cleanup-tag || true
-          gh release create nightly --prerelease --target "$GITHUB_SHA" --title "Nightly $(date -u +%Y-%m-%d) (${GITHUB_SHA::7})" --notes-file notes.md discfw-flasher-* sha256sums.txt
+          gh release create nightly --prerelease --target "$GITHUB_SHA" --title "Nightly $(date -u +%Y-%m-%d) (${GITHUB_SHA::7})" --notes-file notes.md discfw-flasher-* "$image" sha256sums.txt

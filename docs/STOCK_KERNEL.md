@@ -13,22 +13,21 @@ discfw runs on FiiO's Linux 4.4.94 kernel from firmware V2.57 (`xImage`, SHA-256
 
 ## FiiO files discfw uses
 
-All come from FiiO's official V2.57 update file, `https://fiio-firmware.fiio.net/DISC/SNOWSKY_DISC_update_20260909_v257.zip` (SHA-256 `2bfad000609440bcbf492468e9e5f8f3d5e0bade797323431a15b5755688bfcf`). `package/disc-stock-blobs` downloads it, decrypts the parts, checks the kernel and the root file system by SHA-256, and copies these files:
+The image contains none of them. `S11modules` mounts FiiO's recovery root file system (`mtd4`, `/dev/mtdblock_bbt_ro4`, squashfs) read-only at `/fiio` and keeps it mounted until shutdown. The installers write discfw only to a player whose recovery system is FiiO's V2.57 (recovery 18), so every player has these exact files. `/usr/libexec/discfw/fiio-insmod NAME` checks a module against `/etc/fiio/sha256` and loads it with its parameters from `/etc/fiio/modules`. These are the values of FiiO's V2.57 `.sh` scripts; the recovery's own `soc_msc.sh` differs (`msc1_cd_method=cd-internal`). `S35radio` checks the radio firmware the same way before it loads `bcmdhd`. `/lib/firmware/wifi_bcm/` and `bt_bcm/` hold symlinks into `/fiio`, at the paths built into `bcmdhd` and `S35radio`. If a file is missing or its hash is wrong, discfw logs it (`logread | grep fiio`) and goes on without that part. Without `soc_msc` that means no SD card, Wi-Fi or Bluetooth.
 
-| File | License | Use in discfw | Loaded by |
+| File in `/fiio` | License | Use in discfw | Loaded by |
 |---|---|---|---|
-| `utils.ko` | GPL | helper library for the other modules (GPIO names, pin functions); also registers `/dev/log_manager`, which nothing opens | `S11modules` |
-| `soc_utils.ko` | GPL | the radio's 32.768 kHz sleep clock on PE23, switched by `bcmdhd`; cannot be unloaded | `S11modules` |
-| `soc_msc.ko` | GPL v2 | SD card and SDIO (Wi-Fi) host, see [SD card and SDIO](#sd-card-and-sdio) | `S11modules` |
-| `bcmdhd.ko` | GPL and additional rights | Wi-Fi, and the power line of the Bluetooth half | `S35radio` |
-| `*.sh` next to the modules | | FiiO's module parameters, used as they are | |
-| `wifi_bcm/fw_bcm43438a1.bin` | Broadcom, proprietary | Wi-Fi firmware | `bcmdhd` |
-| `wifi_bcm/nvram_ap6212a.txt` | proprietary | board calibration for the radio | `bcmdhd` |
-| `bt_bcm/BCM4343A1_001.002.009.1026.1055.hcd` | Broadcom, proprietary | Bluetooth patch | `brcm_patchram_plus` |
+| `module_driver/utils.ko` | GPL | helper library for the other modules (GPIO names, pin functions); also registers `/dev/log_manager`, which nothing opens | `S11modules` |
+| `module_driver/soc_utils.ko` | GPL | the radio's 32.768 kHz sleep clock on PE23, switched by `bcmdhd`; cannot be unloaded | `S11modules` |
+| `module_driver/soc_msc.ko` | GPL v2 | SD card and SDIO (Wi-Fi) host, see [SD card and SDIO](#sd-card-and-sdio) | `S11modules` |
+| `module_driver/bcmdhd.ko` | GPL and additional rights | Wi-Fi, and the power line of the Bluetooth half. The recovery's build (Aug 29) has the same version as V2.57's (101.10.591.91.40) | `S35radio` |
+| `lib/firmware/wifi_bcm/fw_bcm43438a1.bin` | Broadcom, proprietary | Wi-Fi firmware | `bcmdhd` |
+| `lib/firmware/wifi_bcm/nvram_ap6212a.txt` | proprietary | board calibration for the radio | `bcmdhd` |
+| `lib/firmware/bt_bcm/BCM4343A1_001.002.009.1026.1055.hcd` | Broadcom, proprietary | Bluetooth patch | `brcm_patchram_plus` |
 
-V2.57's `soc_adc.ko`, `soc_watchdog.ko`, `soc_gpio.ko` and `soc_efuse.ko` are not installed: discd reads the ADC itself (see [ADC](#adc-jack-and-usb-detection)), `discreset` drives the watchdog itself (see [Reboot](#reboot-watchdog-reset)), and nothing uses `/dev/gpio` or the eFuse. `bcmdhd` needs the other three modules: it imports functions from each. The other radio files in V2.57 (the factory-test Wi-Fi firmware, `BCM43438_A1.cal`, six Bluetooth patches for other chips and revisions) are not installed. Settings → About lists these parts (`package/disc-stock-blobs/blobs.tsv`). discfw uses its own `wifi_bcm/config.txt` (`PM=2`, see below). The build also keeps FiiO's kernel (`xImage-stock-v257`, not flashed) and the stock root file system (`stock-rootfs-v257-96M.bin`, for `disc-flash stock`).
+discfw does not load the recovery's `soc_watchdog.ko`, `soc_gpio.ko`, `soc_efuse.ko` and the other modules there (V2.57's `soc_adc.ko` is not in the recovery at all): discd reads the ADC itself (see [ADC](#adc-jack-and-usb-detection)), `discreset` drives the watchdog itself (see [Reboot](#reboot-watchdog-reset)), and nothing uses `/dev/gpio` or the eFuse. `bcmdhd` needs the other three modules: it imports functions from each. The other radio files there (the factory-test Wi-Fi firmware, `BCM43438_A1.cal`, six Bluetooth patches for other chips and revisions) are not used. Settings → About lists these parts (`usr/share/discfw/blobs.tsv`). discfw uses its own `wifi_bcm/config.txt` (`PM=2`, see below): `bcmdhd` reads `config.txt` from the directory of its nvram path, `/lib/firmware/wifi_bcm/`, not from `/fiio` (the recovery's own has `PM=0`). For `disc-flash stock`, `scripts/disc-stock-image` rebuilds the stock root file system (`stock-rootfs-v257-96M.bin`) from FiiO's official V2.57 update file, `https://fiio-firmware.fiio.net/DISC/SNOWSKY_DISC_update_20260909_v257.zip` (SHA-256 `2bfad000609440bcbf492468e9e5f8f3d5e0bade797323431a15b5755688bfcf`).
 
-The kernel and the modules are GPL, but FiiO has not published their source. FiiO's open-source page: `https://fiio.com/opensourcelicenses` (written offer, `support@fiio.net`). Do not publish images built from this tree: they contain these files (`DISC_STOCK_BLOBS_REDISTRIBUTE = NO`).
+The kernel and the modules are GPL, but FiiO has not published their source. FiiO's open-source page: `https://fiio.com/opensourcelicenses` (written offer, `support@fiio.net`). Images built from this tree contain none of these files; a post-build check fails the build if a `.ko` or a firmware file other than `config.txt` gets into the image.
 
 ## DAC: CS43131 driver
 

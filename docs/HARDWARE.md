@@ -39,7 +39,7 @@ Partitions (`mtd0`…`mtd7`) and what discfw writes: [DEVELOPMENT.md](DEVELOPMEN
 
 - NAND: 2 KiB + 128 B pages, 128 KiB blocks, 2048 blocks, ECC on the chip. FiiO's tables also list a HeYangTek HYF2GQ4U.
 - The stock kernel reads mtd2 through `mtdblock_bbt_ro`, which skips bad blocks. The flasher skips bad blocks the same way, so the image reads back in one piece.
-- The mask-ROM flasher writes 768 blocks (96 MiB) from the start of mtd2. The discfw squashfs is about 20 MiB; the rest is padding. `disc-update` writes only the blocks that differ.
+- diskOS's mask-ROM writer (`disc-flash`) writes 768 blocks (96 MiB) from the start of mtd2. The discfw squashfs is about 20 MiB; the rest is padding. The flasher app writes only the used blocks and skips blocks that already hold the same data. `disc-update` writes only the blocks that differ.
 
 ## Boot chain
 

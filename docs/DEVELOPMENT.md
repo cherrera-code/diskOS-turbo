@@ -1,13 +1,13 @@
 # Development
 
-How discfw is built and how to work on it. First build and flash: [README](../README.md).
+How discfw is built and how to work on it. To install a ready image with the flasher app: [README](../README.md#install).
 
 ## Source layout
 
 ```
 Makefile                  downloads and patches Buildroot, then runs it (output in output/)
 configs/disc_defconfig    the Buildroot configuration
-package/                  our Buildroot packages: libdisc, discd, discsys, discui, lvgl, libldac, disc-stock-blobs
+package/                  our Buildroot packages: libdisc, discd, discsys, discui, lvgl, libldac, font-droid-fallback
 src/common/               libdisc: settings, key/value protocol, paths, text helpers, EQ, MPD database reader, unit tests
 src/discd/                discd (DAC, charger), discctl, the ALSA hook libdisc_hook.so, discreset
 src/discsys/              discsys (system policy), the discfw command
@@ -44,12 +44,45 @@ The player has 256 MiB of NAND flash, split into 8 partitions. Linux calls each 
 
 ## Build
 
+You need:
+
+- A Linux PC (x86_64) with about 11 GB of free disk space.
+- The [Buildroot host tools](https://buildroot.org/downloads/manual/manual.html#requirement-mandatory), host gcc 10 or newer, `curl`, Python 3.9 or newer with `venv`, `libusb-1.0`, and the static C library (for the USB flasher tool). On Debian or Ubuntu:
+
+```
+sudo apt install build-essential bc bzip2 cpio curl file git libusb-1.0-0 patch perl python3 python3-venv rsync unzip wget xz-utils
+```
+
+On Fedora also install `glibc-static`, on openSUSE `glibc-devel-static`. Or build with only Docker or Podman: see [Build in a container](#build-in-a-container).
+
+```
+git clone https://github.com/olegantonyan/discfw.git
+cd discfw
+make
+```
+
+The first build can take an hour. `make` downloads everything it needs:
+
+| Input | From |
+|---|---|
+| Buildroot 2026.02.3 | buildroot.org |
+| Source of all packages (MPD, BlueZ, LVGL, …) | their upstream sites, through Buildroot |
+
+Results in `output/images/`:
+
+- `rootfs.squashfs`: the discfw image, for the flasher app and `disc-update`.
+- `disc-rootfs-96M.bin`: the same image padded to 96 MiB, for `disc-flash`.
+- `sha256sums.txt`.
+
+The image contains no FiiO file: the player's own recovery partition provides them at boot (see [Blobs and stock firmware](../README.md#blobs-and-stock-firmware)).
+
+Details:
+
 - `make` downloads Buildroot 2026.02.3 into `dl/`, checks its SHA-256, applies `patches/buildroot/`, loads `configs/disc_defconfig` and builds into `output/`. All downloads go to `dl/`; keep it between builds.
 - `make br-<target>` runs any Buildroot target, for example `make br-discui-rebuild`, `make br-menuconfig`, `make br-legal-info`. `make menuconfig` and `make savedefconfig` work as usual.
 - Buildroot does not track dependencies. After a package's configure options change, run `make br-<pkg>-dirclean` before the rebuild.
-- `scripts/docker-build [command]` runs `make` (or the command) in a Debian 12 container as your user. The checkout is mounted at its own path. It refuses an `output/` built on the PC.
 - ccache is on (`~/.buildroot-ccache`, shared with the container).
-- `board/disc/check-abi.sh` fails the build if any ELF file is not NaN2008 + FP64.
+- `board/disc/check-abi.sh` fails the build if any ELF file is not NaN2008 + FP64. `post-build.sh` fails it if a `.ko` or a radio firmware file gets into the image.
 - `board/disc/post-image.sh` pads `rootfs.squashfs` to the writer's fixed 96 MiB (`disc-rootfs-96M.bin`) and writes `sha256sums.txt`.
 
 Patches:
@@ -72,6 +105,66 @@ Patches:
 | `brcm-patchram-plus/0001-wait-with-pause-not-sleep-uint-max` | wait with `pause()` instead of a long `sleep()` |
 | `brcm-patchram-plus/0002-wait-250-ms-for-the-firmware-to-boot` | wait 250 ms after Launch RAM, as Linux `btbcm` does: the reset sent at once was lost and resent only after 4 s |
 
+### Build in a container
+
+This needs only Docker or Podman:
+
+```
+scripts/docker-build
+```
+
+It runs `make` in a Debian 12 container as your user. The checkout is mounted at its own path. Arguments run another command, for example `scripts/docker-build make br-discui-rebuild`. `dl/` and `output/` stay on the PC. It uses Podman if installed. `DISC_ENGINE=docker` picks Docker. A PC build and a container build cannot share `output/`: run `rm -rf output` to switch.
+
+### Builds on GitHub
+
+`.github/workflows/build.yml` builds the image in the container (`scripts/docker-build`), tests and builds the flasher app for Linux, macOS and Windows, and checks the image with the built flasher. On every push to `master` the result replaces the [nightly release](https://github.com/olegantonyan/discfw/releases/tag/nightly): the image `discfw-DATE-COMMIT.squashfs` (the build's `rootfs.squashfs`; date and commit from its `/etc/discfw-release`), the flasher files and `sha256sums.txt`. On any other branch, start it by hand (Actions → build → Run workflow, or `gh workflow run build.yml --ref BRANCH`): the files stay in the run's artifacts, and the release does not change. `dl/` and ccache are cached between runs.
+
+## Flash with scripts
+
+The scripts are the other way to install. They need the build above. They use the SoC's mask-ROM USB mode and the flasher of the [diskOS](https://github.com/b0hemia/diskOS) project. `scripts/disc-flash` downloads a fixed diskOS version into `dl/` and sets it up. You do not need to install diskOS.
+
+1. Check everything without the player:
+
+```
+scripts/disc-flash check
+```
+
+2. The first time, it asks you to install a udev rule, so your user can access the player in mask-ROM mode:
+
+```
+sudo install -m 0644 dl/diskOS-*/udev/70-diskos-maskrom.rules /etc/udev/rules.d/ && sudo udevadm control --reload-rules && sudo udevadm trigger
+```
+
+3. Start the flash:
+
+```
+scripts/disc-flash rootfs
+```
+
+4. Put the player into **mask-ROM mode**: turn it off, hold **Volume Down**, plug in the USB cable, release after 3 seconds. The screen stays black.
+5. Type `flash`. Writing takes about 18 minutes. Do not unplug the cable.
+6. When it says `flashed`, unplug the cable and hold **Power** for about 6 seconds. The player starts discfw.
+
+Before writing, the diskOS writer checks that the kernel and the recovery system are FiiO V2.57. It writes only `mtd2`, skips bad blocks and reads every block back.
+
+If a flash fails, read the message. If the result is unknown, the player may still be writing: leave it connected for 25 minutes. Each new try needs a full power-off and mask-ROM mode again.
+
+## Update with scripts
+
+```
+scripts/disc-update
+```
+
+No mask-ROM mode needed, only the USB cable. It boots the new image once, then writes only the changed blocks of `mtd2` and checks them. This takes one to two minutes, a mask-ROM flash about 20. If it fails halfway, run `disc-update` again before you reboot, or use `disc-flash rootfs`. Details: [Test without flashing](#test-without-flashing).
+
+## Back to stock with scripts
+
+```
+scripts/disc-flash stock
+```
+
+Then steps 4–6 of [Flash with scripts](#flash-with-scripts). This writes FiiO's original V2.57 root file system (`output/images/stock-rootfs-v257-96M.bin`). If it is missing, `disc-flash` first runs `scripts/disc-stock-image`: it downloads FiiO's V2.57 update file (105 MB, `fiio-firmware.fiio.net`), decrypts it and checks it by SHA-256. Your stock settings stay. discfw's folder `/usr/data/discfw` stays too, and stock ignores it.
+
 ## Design
 
 | Part | Choice | Why |
@@ -91,7 +184,7 @@ Patches:
 | Shutdown | `S95audio stop` pauses MPD (position kept), stops it, then powers the DAC down | no pop at power-off |
 | Charge limit | `discd`, every 5 s ([STOCK_KERNEL.md](STOCK_KERNEL.md#charger-sgm41513)) | The stock ioctls also force a 2.4 A input limit. Unplugged → charging on, so a dead `discd` never blocks charging. |
 | Radios | see [below](#radios) | |
-| Kernel modules | stock, with stock parameters ([list](STOCK_KERNEL.md#fiio-files-discfw-uses)) | |
+| Kernel modules | stock, from the recovery partition (`/fiio`), with V2.57's parameters ([list](STOCK_KERNEL.md#fiio-files-discfw-uses)) | |
 | UI | `discui`, LVGL 9.6 (static). Own fbdev flush with 180° rotation, own touch reader and gestures, a `poll()` loop that sleeps while the screen is off, recycled list rows, cover art in a worker thread (libjpeg-turbo DCT scaling, libpng). DejaVu Sans through tiny_ttf for accented names. | The panel is mounted upside down. |
 | Long lists | see [below](#long-lists) | |
 | Formats | MPD: FLAC, MP3 (mpg123), Ogg/Opus, WAV/AIFF (libsndfile), and ffmpeg with only the AAC, ALAC, APE, WavPack, WMA and TTA decoders | the stock formats without a full ffmpeg |

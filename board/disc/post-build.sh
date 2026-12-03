@@ -34,6 +34,16 @@ ln -s /usr/data/discfw/ssh/root "$TARGET/root/.ssh"
 ln -sfn /media/sd "$TARGET/root/sd"
 ln -sfn /usr/data/discfw "$TARGET/root/discfw"
 ln -sfn /usr/data/discfw/TZ "$TARGET/etc/TZ"
+install -d "$TARGET/fiio" "$TARGET/lib/firmware/wifi_bcm" "$TARGET/lib/firmware/bt_bcm"
+for f in wifi_bcm/fw_bcm43438a1.bin wifi_bcm/nvram_ap6212a.txt bt_bcm/BCM4343A1_001.002.009.1026.1055.hcd; do
+	ln -sfn "/fiio/lib/firmware/$f" "$TARGET/lib/firmware/$f"
+done
+fiio=$(find "$TARGET" -type f \( -name '*.ko' -o -path "$TARGET/lib/firmware/*" ! -path "$TARGET/lib/firmware/wifi_bcm/config.txt" \))
+if [ -n "$fiio" ]; then
+	echo "post-build: the image must not contain FiiO files (stale from disc-stock-blobs? delete them):" >&2
+	echo "$fiio" >&2
+	exit 1
+fi
 rm -rf "$TARGET/usr/libexec/discfw-test"
 install -d "$TARGET/usr/libexec/discfw-test"
 install -m 0755 "$BOARD"/../../scripts/device/*.sh "$TARGET/usr/libexec/discfw-test/"
