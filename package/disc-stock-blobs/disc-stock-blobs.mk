@@ -16,6 +16,7 @@ DISC_STOCK_BLOBS_XIMAGE_SHA256 = 1a9484efcb64c391b23910306e867cb628af07e059d0d1c
 DISC_STOCK_BLOBS_ROOTFS_SHA256 = 111e4dd7ee3d7ff91ba7e61181690be7ffd22bd1bbd13ad513f5f015ffb302ae
 DISC_STOCK_BLOBS_DEC = $(HOST_DIR)/bin/openssl enc -d -aes-256-cbc -pbkdf2 -k fo123
 DISC_STOCK_BLOBS_MODDIR = $(TARGET_DIR)/lib/modules/4.4.94/fiio
+DISC_STOCK_BLOBS_MODULES = utils soc_utils soc_msc soc_watchdog bcmdhd
 
 define DISC_STOCK_BLOBS_EXTRACT_CMDS
 	$(UNZIP) -d $(@D)/ota $(DISC_STOCK_BLOBS_DL_DIR)/$(DISC_STOCK_BLOBS_SOURCE)
@@ -32,9 +33,9 @@ define DISC_STOCK_BLOBS_BUILD_CMDS
 endef
 
 define DISC_STOCK_BLOBS_INSTALL_TARGET_CMDS
+	rm -rf $(DISC_STOCK_BLOBS_MODDIR)
 	mkdir -p $(DISC_STOCK_BLOBS_MODDIR) $(TARGET_DIR)/lib/firmware
-	cp $(@D)/rootfs/module_driver/*.ko $(@D)/rootfs/module_driver/*.sh $(DISC_STOCK_BLOBS_MODDIR)/
-	rm -f $(DISC_STOCK_BLOBS_MODDIR)/driver_default_init_script.sh
+	for m in $(DISC_STOCK_BLOBS_MODULES); do cp $(@D)/rootfs/module_driver/$$m.ko $(@D)/rootfs/module_driver/$$m.sh $(DISC_STOCK_BLOBS_MODDIR)/ || exit 1; done
 	rm -rf $(TARGET_DIR)/lib/firmware/wifi_bcm $(TARGET_DIR)/lib/firmware/bt_bcm
 	$(INSTALL) -D -m 0644 $(@D)/rootfs/lib/firmware/wifi_bcm/fw_bcm43438a1.bin $(TARGET_DIR)/lib/firmware/wifi_bcm/fw_bcm43438a1.bin
 	$(INSTALL) -D -m 0644 $(@D)/rootfs/lib/firmware/wifi_bcm/nvram_ap6212a.txt $(TARGET_DIR)/lib/firmware/wifi_bcm/nvram_ap6212a.txt

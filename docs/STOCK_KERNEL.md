@@ -18,18 +18,15 @@ All come from FiiO's official V2.57 update file, `https://fiio-firmware.fiio.net
 | File | License | Use in discfw | Loaded by |
 |---|---|---|---|
 | `utils.ko`, `soc_utils.ko` | GPL | Ingenic module helpers | `S11modules` |
-| `soc_gpio.ko` | GPL | `/dev/gpio` | `S11modules` |
 | `soc_msc.ko` | GPL v2 | SD card and SDIO (Wi-Fi) host | `S11modules` |
-| `soc_adc.ko` | GPL | ADC (`/dev/jz_adc_aux_*`) | `S11modules` |
 | `bcmdhd.ko` | GPL and additional rights | Wi-Fi, and the power line of the Bluetooth half | `S35radio` |
 | `soc_watchdog.ko` | GPL | reset at reboot | `discreset` |
-| `soc_efuse.ko` | GPL | not used | — |
 | `*.sh` next to the modules | | FiiO's module parameters, used as they are | |
 | `wifi_bcm/fw_bcm43438a1.bin` | Broadcom, proprietary | Wi-Fi firmware | `bcmdhd` |
 | `wifi_bcm/nvram_ap6212a.txt` | proprietary | board calibration for the radio | `bcmdhd` |
 | `bt_bcm/BCM4343A1_001.002.009.1026.1055.hcd` | Broadcom, proprietary | Bluetooth patch | `brcm_patchram_plus` |
 
-The other radio files in V2.57 (the factory-test Wi-Fi firmware, `BCM43438_A1.cal`, six Bluetooth patches for other chips and revisions) are not installed. Settings → About lists these parts (`package/disc-stock-blobs/blobs.tsv`). discfw uses its own `wifi_bcm/config.txt` (`PM=2`, see below). The build also keeps FiiO's kernel (`xImage-stock-v257`, not flashed) and the stock root file system (`stock-rootfs-v257-96M.bin`, for `disc-flash stock`).
+V2.57's `soc_adc.ko`, `soc_gpio.ko` and `soc_efuse.ko` are not installed: discd reads the ADC itself (see [ADC](#adc-jack-and-usb-detection)), and nothing uses `/dev/gpio` or the eFuse. The other radio files in V2.57 (the factory-test Wi-Fi firmware, `BCM43438_A1.cal`, six Bluetooth patches for other chips and revisions) are not installed. Settings → About lists these parts (`package/disc-stock-blobs/blobs.tsv`). discfw uses its own `wifi_bcm/config.txt` (`PM=2`, see below). The build also keeps FiiO's kernel (`xImage-stock-v257`, not flashed) and the stock root file system (`stock-rootfs-v257-96M.bin`, for `disc-flash stock`).
 
 The kernel and the modules are GPL, but FiiO has not published their source. FiiO's open-source page: `https://fiio.com/opensourcelicenses` (written offer, `support@fiio.net`). Do not publish images built from this tree: they contain these files (`DISC_STOCK_BLOBS_REDISTRIBUTE = NO`).
 
@@ -158,12 +155,23 @@ The kernel has a full Type-C and PD stack with sysfs files in `/sys/bus/i2c/devi
 
 ## ADC: jack and USB detection
 
-- `/dev/jz_adc_aux_0..5` (`soc_adc.ko`). `read()` returns one 32-bit sample, probably in mV (idle: 0, 1641, 1242, 565, 432, 548).
-- Stock opens channels 0–3 (`O_RDWR`, then `ioctl _IO('A', 0x0b)`) and polls them every 330 ms.
-- **4.4 mm plug = channel 2.** ≥ 1501 or 801–949 means a plug, 1151–1349 means none, other values keep the last state. Stock accepts a change after 4 polls and pauses on an unplug while playing. discd uses the same bands on channel 2, with 250 ms polls and 2 to confirm.
-- Channel 1 (thresholds 501/100) is read only while the USB-C controller (`/dev/aw35615`) reports a sink role.
+The SoC ADC (SADC, 6 channels, 10 bit, 1.8 V reference) at `0x10070000`, IRQ 19. FiiO's `soc_adc.ko` exposes it as `/dev/jz_adc_aux_0..5`; discfw does not load it. discd drives the registers itself through `/dev/mem`.
+
+| Offset | Use |
+|---|---|
+| `0x00` | bit 15: power off (reads back when done); bit *n*: start a conversion on channel *n*, cleared by the hardware when done |
+| `0x04` | bit 0: out of reset (1 after boot) |
+| `0x08` | interrupt mask, bits 0–5 (1 = masked) |
+| `0x0c` | done flags, bits 0–5, set even while masked; write 1 to clear |
+| `0x10` / `0x14` / `0x18` | data: channels 0/2/4 in bits 0–9, 1/3/5 in bits 16–25; mV = raw × 1800 / 1024 |
+| `0x20` | clock dividers: FiiO writes `0x00630177` (reset value `0x00041000`) |
+| `0x24` | bits 0–15: settle time: FiiO writes 1 (reset value 0) |
+
+- Clock gate: CPM `CLKGR0` (`0x10000020`) bit 13, 1 = stopped. Without `soc_adc` the kernel stops it at boot, so discd clears the bit once at start. This read-modify-write is not locked against the kernel's clock code.
+- discd at start: power off, mask all interrupts, clear the flags, FiiO's clock and settle values, power on (wait for bit 15 to clear, then 2 ms). Each poll: clear flag 2, set start bit 2, wait for flag 2 (up to 5 ms), read channel 2.
+- **4.4 mm plug = channel 2.** About 1242 mV with no plug, about 1655–1662 mV with a plug in. Stock's bands: ≥ 1501 or 801–949 means a plug, 1151–1349 means none, other values keep the last state (a slow insertion passed through 1037 mV). Stock accepts a change after 4 polls of 330 ms and pauses on an unplug while playing; discd polls every 250 ms and accepts after 2. `discctl status` shows `jack44mv`.
+- Channel 1 (thresholds 501/100) is read by stock only while the USB-C controller (`/dev/aw35615`) reports a sink role. Idle readings of channels 0–5: 0, 1620, 1242, 567, 444, 550. A 4.4 mm plug changes only channel 2.
 - **The 3.5 mm plug is GPIO PB20** (high while a plug is in): a 3.5 mm plug changes none of the ADC channels. discd reads PB20 from the GPIO registers through `/dev/mem`. The CS43131's own headphone detect is off in PCM mode (`HP_DETECT=0x04`).
-- **Open:** a reading with a real 4.4 mm plug (not tested, no plug yet); the other channels.
 
 ## Reboot: watchdog reset
 

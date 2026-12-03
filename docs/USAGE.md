@@ -220,7 +220,7 @@ On the player, `/usr/libexec/discfw-test/airplaytest.sh` (over SSH) walks throug
 discctl status | rate HZ | mute | unmute | release | vol 0..255|+|- | volpct 0..100 | off | reload | watch | battery | charge full|limit | usbdac | usbvol 0..100
 ```
 
-- `discctl status` shows `jack=1` while any plug is in, and `jack35`/`jack44` per jack. `vol` is attenuation in 0.5 dB steps.
+- `discctl status` shows `jack=1` while any plug is in, `jack35`/`jack44` per jack, and `jack44mv`, the 4.4 mm detect voltage (about 1240 empty, 1660 with a plug). `vol` is attenuation in 0.5 dB steps.
 
 ## External USB DAC
 

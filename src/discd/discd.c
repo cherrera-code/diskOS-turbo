@@ -214,6 +214,7 @@ static void dac_status(struct kvbuf *b)
 	kv_int(b, "jack", jack_state());
 	kv_int(b, "jack35", jack_35());
 	kv_int(b, "jack44", jack_44());
+	kv_int(b, "jack44mv", jack_44_mv());
 }
 
 static void apply_spdif(void)

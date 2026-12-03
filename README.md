@@ -233,7 +233,7 @@ The SoC's mask ROM starts FiiO's boot loader (`mtd0`). It loads FiiO's kernel (`
 - **discd** drives the DAC and the charger through the stock kernel drivers.
 - **discsys** is the system policy: buttons, screen, power profiles, settings, Wi-Fi, Bluetooth, volume.
 - **discui** is the UI. It talks to MPD and discsys. If it crashes, it restarts, and the buttons keep working.
-- The stock kernel stays, so discfw needs 8 kernel modules and the radio firmware from FiiO's update file. The build downloads it (see [Blobs and stock firmware](#blobs-and-stock-firmware)).
+- The stock kernel stays, so discfw needs 5 kernel modules and the radio firmware from FiiO's update file. The build downloads it (see [Blobs and stock firmware](#blobs-and-stock-firmware)).
 
 Design and dev tools: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Kernel interfaces and quirks: [docs/STOCK_KERNEL.md](docs/STOCK_KERNEL.md).
 
@@ -242,7 +242,7 @@ Design and dev tools: [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Kernel interfa
 discfw is built from source, except these parts from FiiO:
 
 - **On the player, never written by discfw:** the boot loader (`mtd0`), FiiO's Linux 4.4.94 kernel (`mtd1`), the recovery system (`mtd3`, `mtd4`).
-- **From FiiO's official V2.57 update file, downloaded during the build:** 8 kernel modules (SD card, Wi-Fi, GPIO, ADC, watchdog, helpers), the Broadcom Wi-Fi firmware and board calibration, the Bluetooth patch file.
+- **From FiiO's official V2.57 update file, downloaded during the build:** 5 kernel modules (SD card, Wi-Fi, watchdog, helpers), the Broadcom Wi-Fi firmware and board calibration, the Bluetooth patch file.
 
 The kernel and the modules are GPL, but FiiO has not published their source [yet](https://www.head-fi.org/threads/echoes-of-time-snowsky-disc-pure-audio-player-is-officially-released.979352/page-22#post-19294162). The radio firmware is closed Broadcom code. So this project does **not** publish built images: build your own.
 
