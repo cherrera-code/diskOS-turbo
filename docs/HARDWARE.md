@@ -55,7 +55,7 @@ FiiO's update files are signed (ECDSA P-256), so the normal updater does not ins
 - **Enter:** turn the player off, hold Volume Down, plug in USB. The screen stays black. It works whatever is in the flash.
 - **Leave:** while USB is connected, Power does nothing. Unplug USB, then hold Power for about 6 seconds (the RTC's long-press reset).
 - Holding Power for about 1 second wakes the board from off (RTC wake). A power-off while Power is still held can start the board again at once. So discfw powers off after the button is released.
-- The watchdog runs from the RTC's 32768 Hz clock.
+- The watchdog counts the RTC clock input: the 32768 Hz crystal when CPM `OPCR` bit 2 is set, otherwise 24 MHz / 512 = 46875 Hz. The stock kernel leaves the bit clear.
 - After a kernel panic, the stock kernel restarts after 10 seconds.
 
 ## Audio

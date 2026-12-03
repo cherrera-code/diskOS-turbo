@@ -17,16 +17,16 @@ All come from FiiO's official V2.57 update file, `https://fiio-firmware.fiio.net
 
 | File | License | Use in discfw | Loaded by |
 |---|---|---|---|
-| `utils.ko`, `soc_utils.ko` | GPL | Ingenic module helpers | `S11modules` |
-| `soc_msc.ko` | GPL v2 | SD card and SDIO (Wi-Fi) host | `S11modules` |
+| `utils.ko` | GPL | helper library for the other modules (GPIO names, pin functions); also registers `/dev/log_manager`, which nothing opens | `S11modules` |
+| `soc_utils.ko` | GPL | the radio's 32.768 kHz sleep clock on PE23, switched by `bcmdhd`; cannot be unloaded | `S11modules` |
+| `soc_msc.ko` | GPL v2 | SD card and SDIO (Wi-Fi) host, see [SD card and SDIO](#sd-card-and-sdio) | `S11modules` |
 | `bcmdhd.ko` | GPL and additional rights | Wi-Fi, and the power line of the Bluetooth half | `S35radio` |
-| `soc_watchdog.ko` | GPL | reset at reboot | `discreset` |
 | `*.sh` next to the modules | | FiiO's module parameters, used as they are | |
 | `wifi_bcm/fw_bcm43438a1.bin` | Broadcom, proprietary | Wi-Fi firmware | `bcmdhd` |
 | `wifi_bcm/nvram_ap6212a.txt` | proprietary | board calibration for the radio | `bcmdhd` |
 | `bt_bcm/BCM4343A1_001.002.009.1026.1055.hcd` | Broadcom, proprietary | Bluetooth patch | `brcm_patchram_plus` |
 
-V2.57's `soc_adc.ko`, `soc_gpio.ko` and `soc_efuse.ko` are not installed: discd reads the ADC itself (see [ADC](#adc-jack-and-usb-detection)), and nothing uses `/dev/gpio` or the eFuse. The other radio files in V2.57 (the factory-test Wi-Fi firmware, `BCM43438_A1.cal`, six Bluetooth patches for other chips and revisions) are not installed. Settings → About lists these parts (`package/disc-stock-blobs/blobs.tsv`). discfw uses its own `wifi_bcm/config.txt` (`PM=2`, see below). The build also keeps FiiO's kernel (`xImage-stock-v257`, not flashed) and the stock root file system (`stock-rootfs-v257-96M.bin`, for `disc-flash stock`).
+V2.57's `soc_adc.ko`, `soc_watchdog.ko`, `soc_gpio.ko` and `soc_efuse.ko` are not installed: discd reads the ADC itself (see [ADC](#adc-jack-and-usb-detection)), `discreset` drives the watchdog itself (see [Reboot](#reboot-watchdog-reset)), and nothing uses `/dev/gpio` or the eFuse. `bcmdhd` needs the other three modules: it imports functions from each. The other radio files in V2.57 (the factory-test Wi-Fi firmware, `BCM43438_A1.cal`, six Bluetooth patches for other chips and revisions) are not installed. Settings → About lists these parts (`package/disc-stock-blobs/blobs.tsv`). discfw uses its own `wifi_bcm/config.txt` (`PM=2`, see below). The build also keeps FiiO's kernel (`xImage-stock-v257`, not flashed) and the stock root file system (`stock-rootfs-v257-96M.bin`, for `disc-flash stock`).
 
 The kernel and the modules are GPL, but FiiO has not published their source. FiiO's open-source page: `https://fiio.com/opensourcelicenses` (written offer, `support@fiio.net`). Do not publish images built from this tree: they contain these files (`DISC_STOCK_BLOBS_REDISTRIBUTE = NO`).
 
@@ -117,6 +117,8 @@ discd's charge control, every 5 s (`src/discd/power.c`):
 
 `/sys/class/power_supply/cw221X-bat/`: `capacity` (%), `voltage_now` (µV), `current_now` (always 0, on battery too), `temp` (0.1 °C), `cycle_count`, `health`. There is no `status` or `online` file and no charger power supply, so discd reads the charging state from the charger's `REG08`.
 
+The driver polls the gauge every second (`cw_bat_work`, 100 jiffies): voltage, capacity, temperature, current, cycle count and register 0xA6. Each poll is a burst of about 22 I2C-2 interrupts lasting about 0.1 s. No setting changes the interval. FiiO's charger driver has no periodic work.
+
 The battery current is in register 0x0E: signed 16-bit, big-endian, negative while discharging. discd reads it over I2C (`ma`). From a shell: `i2ctransfer -f -y 2 w1@0x64 0x0e r2`. One count = 0.783 mA, which fits a 2 mΩ sense resistor. This was calibrated against the charger's regulated charge current: 600 mA read 765 counts and 1320 mA read 1687, with the input limit raised so the input didn't cap the charge (REG0A showed no DPM). With charging held on USB it reads 2 counts. A 10 mΩ assumption (0.16 mA per count) reads 4.9× low.
 
 ## USB-C: AW35615
@@ -130,6 +132,12 @@ The kernel has a full Type-C and PD stack with sysfs files in `/sys/bus/i2c/devi
 - **Bug:** the kernel never turns the boost off. After the device is unplugged (`2 Unattached`), 5 V stays on the port. `_IO('I',0x29)` turns it off (`REG01=0x16`, PB27 = 0); a PC plugged in afterwards is detected as usual.
 - `snd-usb-audio` is built in (UAC1 and UAC2). The card id can be renamed: `printf DiscUSB > /sys/class/sound/cardN/id` (no newline; `/proc/asound/DiscUSB` follows). Unplugging during playback ends the stream with `ENODEV`; the card and its index go away once the last client closes it.
 - Measured with a FiiO KA5 (2972:0055; UAC2 asynchronous, 44.1–768 kHz, S16_LE, S24_3LE, S32_LE; mixer `PCM` −63.5–0 dB with a switch): every rate plays clean. At 768 kHz about 3 % CPU and 8,000 `otg` interrupts per second. Battery current about 250 mA idle with the DAC powered, 340 mA playing, 100 mA after the boost goes off.
+
+## SD card and SDIO
+
+- `soc_msc` runs two controllers: `mmc1` is the microSD slot (MSC2), `mmc0` the SDIO link to the Wi-Fi chip (MSC1). MSC0 is off.
+- FiiO's parameters give the card slot `broken-cd` and no card-detect pin, so the MMC core checks the slot every second: one `mmc1` interrupt per second while idle. Card hot-plug relies on this.
+- `bcmdhd` powers the radio, turns on its 32.768 kHz clock (`soc_utils`) and then starts the SDIO card scan itself (`jzmmc_manual_detect`). With Wi-Fi off, its threads (`dhd_dpc_sdio`, `dhd_rxf_sdio`, `dhd_watchdog_th`, `ext_eventd`) stay asleep.
 
 ## Screen, touch, backlight
 
@@ -175,7 +183,13 @@ The SoC ADC (SADC, 6 channels, 10 bit, 1.8 V reference) at `0x10070000`, IRQ 19.
 
 ## Reboot: watchdog reset
 
-The kernel's own restart path (`reboot(2)`) leaves the board dark and hung. So `/sbin/reboot` is a wrapper: init runs the normal shutdown, then `/usr/sbin/discreset` calls `_IO('W',0x10)` on `/dev/jz_watchdog` (`soc_watchdog.ko`) for an immediate watchdog reset. The player is back on USB after about 7 s. Power-off works as it is.
+The kernel's own restart path (`reboot(2)`) leaves the board dark and hung. So `/sbin/reboot` is a wrapper: init runs the normal shutdown, then `/usr/sbin/discreset` resets the board with the watchdog. The player is back on USB after about 7 s. Power-off works as it is.
+
+`discreset` writes the registers through `/dev/mem`, in the same order as FiiO's `soc_watchdog.ko` (`_IO('W',0x10)` on `/dev/jz_watchdog`):
+
+1. CPM `CLKGR0` (`0x10000020`): clear bit 18 (`gate_tcu`; the kernel leaves the timer unit's clock stopped).
+2. TCU `TSCR` (`0x1000203C`) = `0x10000`: start the watchdog's clock.
+3. Watchdog `TCER` (`0x10002004`) = 0, `TCSR` (`0x1000200C`) = 2 (RTC clock input, no prescaler), `TDR` (`0x10002000`) = 0, `TCNT` (`0x10002008`) = 0, then `TCER` = 1. A compare value of 0 resets the board at once.
 
 ## Other workarounds
 
