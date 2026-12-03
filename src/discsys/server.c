@@ -90,6 +90,7 @@ static void snapshot(struct client *cl, const char *tag)
 	kv_int(&b, "locked", sys.locked);
 	kv_int(&b, "vol", sys.volume);
 	kv_str(&b, "out", output_name(sys.output));
+	kv_int(&b, "jack", sys.jack);
 	kv_int(&b, "mpd", mpdc_connected());
 	output_usb_fields(&b);
 	kv_str(&b, "btdev", sys.bt_dev);
@@ -293,11 +294,11 @@ static void handle(struct client *cl, char *line)
 			err(cl, e);
 		else
 			ok(cl);
-	} else if (!strcmp(cmd, "usb")) {
+	} else if (!strcmp(cmd, "usb") || !strcmp(cmd, "jack")) {
 		char e[96] = "";
 		struct kvbuf out;
 		kv_init(&out);
-		if (output_command(a1, a2, &out, e, sizeof(e))) {
+		if ((cmd[0] == 'u' ? output_command : hw_jack_command)(a1, a2, &out, e, sizeof(e))) {
 			err(cl, e);
 		} else {
 			lc_puts(&cl->c, out.s ? out.s : "");

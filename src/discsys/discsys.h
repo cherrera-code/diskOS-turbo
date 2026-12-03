@@ -45,6 +45,7 @@ struct sys {
 	enum play_state play;
 	int volume;
 	enum output output;
+	int jack;
 	int outputs_enabled;
 	char bt_dev[24];
 	char bt_name[64];
@@ -120,6 +121,7 @@ void wifi_link(char *ssid, size_t ssid_len, char *ip, size_t ip_len);
 int hw_request(const char *cmd, char *reply, size_t len);
 void hw_volpct(int pct);
 void hw_usbvol(int pct);
+int hw_jack_command(const char *verb, const char *arg, struct kvbuf *out, char *err, size_t errlen);
 
 void output_init(void);
 void output_update(void);

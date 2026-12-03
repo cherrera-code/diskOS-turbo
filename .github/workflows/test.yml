@@ -29,6 +29,7 @@ concurrency:
 
 env:
   HOSTTEST_IMAGE: discfw-hosttest:ci
+  DISC_ENGINE: docker
   FULL: ${{ (github.event_name == 'schedule' || inputs.full) && '--full' || '' }}
 
 jobs:

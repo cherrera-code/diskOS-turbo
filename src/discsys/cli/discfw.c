@@ -13,6 +13,7 @@ static void usage(void)
 	      "              vol PCT|+N|-N | sleep MIN | charge full|limit | toast TEXT | poweroff | reboot | library reset\n"
 	      "              mode player|storage|usbdac|btrx|airplay [once|always] (restarts into that mode) | time set EPOCH\n"
 	      "              usb (external USB DAC; with --fake-hw also usb attach [hw] | usb detach)\n"
+	      "              jack (active headphone jack; with --fake-hw also jack plug|unplug 35|44)\n"
 	      "              airplay [status] (with --fake-hw also airplay fake start|stop|remote|meta)\n"
 	      "       discfw ui state | dump [top|all] [-v] | tap X Y | hold X Y [MS] | swipe X1 Y1 X2 Y2 [MS] | back | home |\n"
 	      "              goto SCREEN | folder PATH | page ID | shot PATH | idle [MS] | rows [FROM [N]] | row N [tap|hold [MS]] |\n"

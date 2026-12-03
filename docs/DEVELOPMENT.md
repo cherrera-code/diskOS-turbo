@@ -115,6 +115,7 @@ Patches:
 
 - ALSA `extplug` `disc_eq` (`libasound_module_pcm_disc_eq.so`) in front of every output: `disc` → `disc_dac` (the hooks PCM), `disc_spdif` → `disc_spdif_hw`, `disc_bt` → `bluealsa`, `disc_usb` → `disc_usb_hw` (card `DiscUSB`).
 - discsys resolves the preset for each output and writes it to `/run/eq.dac`, `eq.spdif`, `eq.bt`, `eq.usb`. The plugin checks the file 20 times per second of audio and applies changes live.
+- Both jacks share `disc`, so `/run/eq.dac` gets `eq.jack35` or `eq.jack44`, by discsys's active jack (`hw.c` `jack_update`, from discd's `!jack` and `status`; saved as state `audio.jack`). With `--fake-hw`: `discfw jack plug|unplug 35|44`. A settings file with the old `eq.dac` loads it into both jack keys.
 - Core in libdisc (`eq.c`): parser, RBJ biquads in double precision, auto preamp, DSP.
 - Format and channels pass through (S16, S24, S24_3, S32). No filters and 0 dB preamp → bit-exact copy.
 - Same filter count → coefficients swap, filter state kept. Otherwise a 5 ms fade out and in.

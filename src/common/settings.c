@@ -149,9 +149,20 @@ static void clear(void)
 	n_extra = 0;
 }
 
+static int load_value(int i, const char *val)
+{
+	char norm[512];
+
+	if (set_normalize(&set_defs[i], val, norm, sizeof(norm)))
+		return 1;
+	free(vals[i]);
+	vals[i] = strcmp(norm, set_defs[i].def) ? strdup(norm) : NULL;
+	return 0;
+}
+
 int settings_load(const char *path)
 {
-	char line[1024], norm[512];
+	char line[1024];
 	FILE *f;
 	int bad = 0;
 
@@ -165,6 +176,10 @@ int settings_load(const char *path)
 		if (!line[0] || line[0] == '#' || !eq)
 			continue;
 		*eq = 0;
+		if (!strcmp(line, "eq.dac")) {
+			bad += load_value(set_index("eq.jack35"), eq + 1) | load_value(set_index("eq.jack44"), eq + 1);
+			continue;
+		}
 		int i = set_index(line);
 		if (i < 0) {
 			*eq = '=';
@@ -175,12 +190,7 @@ int settings_load(const char *path)
 			}
 			continue;
 		}
-		if (set_normalize(&set_defs[i], eq + 1, norm, sizeof(norm))) {
-			bad++;
-			continue;
-		}
-		free(vals[i]);
-		vals[i] = strcmp(norm, set_defs[i].def) ? strdup(norm) : NULL;
+		bad += load_value(i, eq + 1);
 	}
 	fclose(f);
 	return bad;

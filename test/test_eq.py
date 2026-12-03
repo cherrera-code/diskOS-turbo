@@ -3,6 +3,7 @@ import re
 
 import pytest
 
+from harness.proto import parse_kv
 from harness.util import until
 
 
@@ -12,8 +13,11 @@ SD_ID = "sd:Fake Phones ParametricEQ.txt"
 SD_LINES = ["Preamp: -6.2 dB", "Filter 1: ON LSC Fc 105 Hz Gain 5.5 dB Q 0.7",
             "Filter 2: ON PK Fc 2000 Hz Gain -3.1 dB Q 1.4", "Filter 3: ON HSC Fc 10000 Hz Gain 2 dB Q 0.7"]
 MINE = "# discfw: preamp auto\nPreamp: 0 dB\nFilter 1: ON PK Fc 1000 Hz Gain 3 dB Q 1\n"
-OUTPUTS = ["Headphones", "S/PDIF", "USB DAC", "Bluetooth default", "Fake headset", "Remember per headset", "Presets"]
-OUT_KEYS = {"Headphones": "dac", "S/PDIF": "spdif", "USB DAC": "usb", "Bluetooth default": "bt"}
+J35, J44 = "Headphones 3.5 mm", "Headphones 4.4 mm"
+OUTPUTS = [J35, J44, "S/PDIF", "USB DAC", "Bluetooth default", "Fake headset", "Remember per headset", "Presets"]
+OUT_KEYS = {J35: ("jack35", "dac"), J44: ("jack44", "dac"), "S/PDIF": ("spdif", "spdif"), "USB DAC": ("usb", "usb"),
+            "Bluetooth default": ("bt", "bt")}
+MAC = "00:11:22:33:44:55"
 
 with_mine = pytest.mark.stack(files={"data/eq/Mine.txt": MINE})
 
@@ -97,17 +101,17 @@ def test_outputs_list(ui):
     ui.goto("eq")
     rows = ui.rows()
     assert rows.texts() == OUTPUTS
-    assert [r.sub for r in rows.items[:5]] == ["Off", "Off", "Off", "Off", "Bluetooth default"]
+    assert [r.sub for r in rows.items[:6]] == ["Off", "Off", "Off", "Off", "Off", "Bluetooth default"]
     assert [r.text for r in rows.items if r.active] == ["Bluetooth default"]
-    assert rows[5].sub == "On"
+    assert rows[6].sub == "On"
 
 
 @with_mine
 def test_output_pick_offers_off_and_presets(ui):
     ui.goto("eq")
-    ui.tapt("Headphones")
+    ui.tapt(J35)
     st = ui.state()
-    assert (st["modalk"], st["modalt"]) == ("pick", "Headphones")
+    assert (st["modalk"], st["modalt"]) == ("pick", J35)
     rows = ui.rows()
     assert rows.texts() == ["Off", "Mine", "Fake Phones (SD)"]
     assert [r.text for r in rows.items if r.active] == ["Off"]
@@ -115,38 +119,81 @@ def test_output_pick_offers_off_and_presets(ui):
 
 @pytest.mark.parametrize("label", OUT_KEYS)
 def test_pick_preset_sets_output(stack, ui, dsys, label):
-    out = OUT_KEYS[label]
+    key, out = OUT_KEYS[label]
+    if key == "jack44":
+        dsys.cmd("jack", "plug", "44")
     ui.goto("eq")
     ui.tapt(label)
     mark = stack.watch.mark()
     ui.tapt("Fake Phones (SD)")
-    stack.watch.wait("set", lambda kv: kv["key"] == f"eq.{out}", since=mark)
-    assert dsys.get(f"eq.{out}") == SD_ID
+    stack.watch.wait("set", lambda kv: kv["key"] == f"eq.{key}", since=mark)
+    assert dsys.get(f"eq.{key}") == SD_ID
     wait_text(os.path.join(stack.run, f"eq.{out}"), *SD_LINES)
     assert wait_row(ui, label, lambda r: r.sub == "Fake Phones").sub == "Fake Phones"
     assert ui.state()["modal"] == 0
 
 
-@pytest.mark.stack(settings={"eq.dac": SD_ID})
+@pytest.mark.stack(settings={"eq.jack35": SD_ID})
 def test_pick_off_clears_output(stack, ui, dsys):
     path = os.path.join(stack.run, "eq.dac")
     wait_text(path, *SD_LINES)
     ui.goto("eq")
-    assert row(ui, "Headphones").sub == "Fake Phones"
-    ui.tapt("Headphones")
+    assert row(ui, J35).sub == "Fake Phones"
+    ui.tapt(J35)
     assert [r.text for r in ui.rows().items if r.active] == ["Fake Phones (SD)"]
     mark = stack.watch.mark()
     ui.tapt("Off")
-    stack.watch.wait("set", lambda kv: kv["key"] == "eq.dac", since=mark)
-    assert dsys.get("eq.dac") == ""
+    stack.watch.wait("set", lambda kv: kv["key"] == "eq.jack35", since=mark)
+    assert dsys.get("eq.jack35") == ""
     until(lambda: read(path) == "", what="empty eq.dac")
-    wait_row(ui, "Headphones", lambda r: r.sub == "Off")
+    wait_row(ui, J35, lambda r: r.sub == "Off")
 
 
-@pytest.mark.stack(settings={"eq.dac": "my:Gone"})
+@pytest.mark.stack(settings={"eq.jack44": "my:Gone"})
 def test_missing_preset_is_marked(ui):
     ui.goto("eq")
-    assert row(ui, "Headphones").sub == "Gone (missing)"
+    assert row(ui, J44).sub == "Gone (missing)"
+
+
+@pytest.mark.stack(files={"data/eq/Mine.txt": MINE}, settings={"eq.jack35": SD_ID, "eq.jack44": "my:Mine"})
+def test_jack_switch_rewrites_dac_eq(stack, ui, dsys):
+    path = os.path.join(stack.run, "eq.dac")
+    mine = "Filter 1: ON PK Fc 1000 Hz Gain 3 dB Q 1"
+    wait_text(path, *SD_LINES)
+    dsys.cmd("jack", "plug", "44")
+    wait_text(path, mine)
+    dsys.cmd("jack", "plug", "35")
+    wait_text(path, *SD_LINES)
+    dsys.cmd("jack", "unplug", "35")
+    wait_text(path, mine)
+    dsys.cmd("jack", "unplug", "44")
+    assert parse_kv(dsys.cmd("jack").lines[0]) == {"active": "44", "jack35": "0", "jack44": "0"}
+    assert mine in read(path)
+
+
+def test_active_row_follows_jack(ui, dsys):
+    dsys.cmd("bt", "disconnect", MAC)
+    ui.goto("eq")
+    wait_row(ui, J35, lambda r: r.active)
+    dsys.cmd("jack", "plug", "44")
+    wait_row(ui, J44, lambda r: r.active)
+    assert [r.text for r in ui.rows().items if r.active] == [J44]
+    assert ui.state()["jack"] == 44
+
+
+@pytest.mark.stack(files={"data/eq/Mine.txt": MINE, "data/state": "audio.jack=44\n"},
+                   settings={"eq.jack44": "my:Mine"})
+def test_saved_jack_used_at_start(stack, ui, dsys):
+    wait_text(os.path.join(stack.run, "eq.dac"), "Filter 1: ON PK Fc 1000 Hz Gain 3 dB Q 1")
+    assert dsys.state()["jack"] == "44"
+
+
+@pytest.mark.stack(settings={"eq.dac": SD_ID})
+def test_old_headphones_preset_goes_to_both_jacks(stack, ui, dsys):
+    assert dsys.get("eq.jack35") == SD_ID and dsys.get("eq.jack44") == SD_ID
+    wait_text(os.path.join(stack.run, "eq.dac"), *SD_LINES)
+    ui.goto("eq")
+    assert row(ui, J35).sub == row(ui, J44).sub == "Fake Phones"
 
 
 def test_per_headset_preset_overrides_default(stack, ui, dsys):
@@ -184,8 +231,8 @@ def test_remember_per_headset_toggle(stack, ui, dsys):
     ui.tapt("Remember per headset")
     stack.watch.wait("set", lambda kv: kv["key"] == "eq.bt_per_device", since=mark)
     assert dsys.get("eq.bt_per_device") == "0"
-    until(lambda: ui.rows().texts() == ["Headphones", "S/PDIF", "USB DAC", "Bluetooth", "Remember per headset",
-                                        "Presets"], what="list without the headset row")
+    until(lambda: ui.rows().texts() == [J35, J44, "S/PDIF", "USB DAC", "Bluetooth", "Remember per headset", "Presets"],
+          what="list without the headset row")
     assert row(ui, "Remember per headset").sub == "Off"
 
 
@@ -271,7 +318,7 @@ def test_own_preset_hold_menu(ui):
     assert ui.state()["modal"] == 0
 
 
-@pytest.mark.stack(files={"data/eq/Mine.txt": MINE}, settings={"eq.dac": "my:Mine"})
+@pytest.mark.stack(files={"data/eq/Mine.txt": MINE}, settings={"eq.jack35": "my:Mine"})
 def test_rename_preset_moves_file_and_assignment(stack, ui, dsys):
     open_presets(ui)
     ui.hold_row("Mine")
@@ -283,7 +330,7 @@ def test_rename_preset_moves_file_and_assignment(stack, ui, dsys):
     assert row(ui, "Mine") is None
     assert read(preset(stack, "Mine")) is None
     assert "Gain 3 dB" in read(preset(stack, "Bright"))
-    until(lambda: dsys.get("eq.dac") == "my:Bright", what="eq.dac reassigned")
+    until(lambda: dsys.get("eq.jack35") == "my:Bright", what="eq.jack35 reassigned")
     assert "PK Fc 1000 Hz Gain 3 dB" in read(os.path.join(stack.run, "eq.dac"))
 
 
@@ -298,7 +345,7 @@ def test_duplicate_preset_opens_copy(stack, ui):
     assert read(preset(stack, "Mine")) == MINE
 
 
-@pytest.mark.stack(files={"data/eq/Mine.txt": MINE}, settings={"eq.dac": "my:Mine"})
+@pytest.mark.stack(files={"data/eq/Mine.txt": MINE}, settings={"eq.jack35": "my:Mine"})
 def test_delete_preset_after_confirm(stack, ui, dsys):
     open_presets(ui)
     ui.hold_row("Mine")
@@ -313,11 +360,11 @@ def test_delete_preset_after_confirm(stack, ui, dsys):
     ui.tapt("Delete")
     until(lambda: row(ui, "Mine") is None, what="Mine gone from the list")
     assert read(preset(stack, "Mine")) is None
-    until(lambda: dsys.get("eq.dac") == "", what="eq.dac cleared")
+    until(lambda: dsys.get("eq.jack35") == "", what="eq.jack35 cleared")
     until(lambda: read(os.path.join(stack.run, "eq.dac")) == "", what="empty eq.dac")
 
 
-@pytest.mark.stack(files={"data/eq/Mine.txt": MINE}, settings={"eq.dac": "my:Mine"})
+@pytest.mark.stack(files={"data/eq/Mine.txt": MINE}, settings={"eq.jack35": "my:Mine"})
 def test_band_buttons_change_value_and_file(stack, ui):
     open_editor(ui)
     assert step(ui, "31", 1) == "+0.5"

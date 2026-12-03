@@ -61,6 +61,21 @@ int main(void)
 	CHECK(set_choice(d, 4, buf, sizeof(buf)) && !strcmp(buf, "nos"));
 	CHECK(set_choice_label(d, 4, buf, sizeof(buf)) && !strcmp(buf, "Non-oversampling"));
 	CHECK(set_choice_index(d, "wideband") == 5);
+
+	f = fopen(path, "w");
+	fprintf(f, "eq.dac=my:Warm\n");
+	fclose(f);
+	CHECK(settings_load(path) == 0);
+	CHECK(!strcmp(set_get("eq.jack35"), "my:Warm"));
+	CHECK(!strcmp(set_get("eq.jack44"), "my:Warm"));
+	CHECK(set_get("eq.dac") == NULL);
+	CHECK(settings_save(path) == 0);
+	f = fopen(path, "r");
+	memset(all, 0, sizeof(all));
+	CHECK(fread(all, 1, sizeof(all) - 1, f) > 0);
+	fclose(f);
+	CHECK(!strstr(all, "eq.dac"));
+	CHECK(strstr(all, "eq.jack35=my:Warm\n") && strstr(all, "eq.jack44=my:Warm\n"));
 	unlink(path);
 	CHECK_DONE();
 }

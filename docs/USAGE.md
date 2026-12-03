@@ -166,7 +166,7 @@ Enter: Settings → System → USB storage…, USB DAC…, Bluetooth receiver…
   - The screen shows the phone, codec, sample rate and the song from the phone, with previous, play/pause and next. The Play button and its double press and hold do the same.
   - Volume: the DAC sets it, once. The phone's volume (absolute volume) and the player's keys and slider move the same level (`vol.btrx` in `state`).
   - A second phone that connects replaces the first; headphones that try to connect are disconnected.
-  - Output goes to the DAC with the Headphones EQ preset, or to S/PDIF with `audio.spdif` (then at the phone's volume). Unplugging the headphones pauses the phone (`audio.pause_jack_out`). The sleep timer pauses the phone.
+  - Output goes to the DAC with the active jack's Headphones EQ preset, or to S/PDIF with `audio.spdif` (then at the phone's volume). Unplugging the headphones pauses the phone (`audio.pause_jack_out`). The sleep timer pauses the phone.
   - It never powers off while a phone is connected. The USB shell stays.
   - On the player: `discfw bt visible on|off`.
 - **AirPlay receiver:** a Mac, iPhone or iPad on the same Wi-Fi plays through the player, as to any AirPlay 2 speaker ([below](#airplay-receiver)).
@@ -179,7 +179,7 @@ Enter: Settings → System → USB storage…, USB DAC…, Bluetooth receiver…
 - The screen shows the name, the sender, the song (from apps that send it, such as Music) and the Wi-Fi network.
 - Volume: two separate levels, as on any AirPlay speaker. The player's keys and slider set the headphone level (`vol.airplay` in `state`). The sender's slider turns the sound down from there (full slider = the player's level, half ≈ −10 dB) and never moves the player's volume. Kept as `vol.airplay` in `state`.
 - Playback is controlled on the sender: AirPlay 2 gives the receiver no remote control, so the player's play, next and previous show a hint. The sleep timer ends the session.
-- Output goes to the DAC with the Headphones EQ preset, or to S/PDIF with `audio.spdif`. 44.1 kHz, as AirPlay sends it.
+- Output goes to the DAC with the active jack's Headphones EQ preset, or to S/PDIF with `audio.spdif`. 44.1 kHz, as AirPlay sends it.
 - It powers off when idle only while no sender plays. The USB shell stays.
 - On the player: `discfw airplay` shows the state.
 
@@ -242,7 +242,7 @@ Plug a USB DAC (USB Audio Class 1 or 2, for example a USB-C dongle) into the USB
 
 Settings → Audio → Equalizer.
 
-- **Per output:** Headphones, S/PDIF, USB DAC and Bluetooth each get a preset or Off. With "Remember per headset" (`eq.bt_per_device`, on by default), the connected headset gets its own row. Its choice is stored by the headset's name and used whenever it connects. "Bluetooth default" covers headsets without their own choice. USB DAC mode uses the Headphones or S/PDIF preset; set it to Off for bit-perfect output.
+- **Per output:** Headphones 3.5 mm, Headphones 4.4 mm, S/PDIF, USB DAC and Bluetooth each get a preset or Off (`eq.jack35`, `eq.jack44`, `eq.spdif`, `eq.usb`, `eq.bt`). Both jacks play the same signal, so one jack's preset applies at a time: the jack plugged in last, or the only one plugged in. It stays when both are unplugged and is kept across reboots; `discfw jack` shows it. With "Remember per headset" (`eq.bt_per_device`, on by default), the connected headset gets its own row. Its choice is stored by the headset's name and used whenever it connects. "Bluetooth default" covers headsets without their own choice. USB DAC mode uses the active jack's Headphones preset or the S/PDIF preset; set it to Off for bit-perfect output.
 - **AutoEQ presets:** download the "Parametric EQ" file for your headphones from [autoeq.app](https://autoeq.app/) (or the AutoEq repository). Copy it to the `EQ` folder on the card, directly or one folder deep (the layout of AutoEQ downloads). Any EqualizerAPO `ParametricEQ.txt` works: `Preamp:` plus `Filter N: ON PK|LSC|HSC|LPQ|HPQ Fc … Hz Gain … dB Q …`. `GraphicEQ.txt` files are skipped. Folders hides the `EQ` folder.
 - **My presets:** "Customize…" on an AutoEQ preset makes a copy you can edit. "New preset" starts flat. A preset has up to 20 parametric filters plus a 10-band graphic EQ on top (31.5 Hz–16 kHz, ±12 dB). So you can keep the AutoEQ correction and add your own bass or treble. Hold a preset to rename, duplicate or delete it.
 - **Editing:** tap + or −, hold to repeat. "Parametric" lists the filters: tap one to edit it, hold it to switch it off, duplicate or delete it. The curve shows the total response. The dim line is the parametric part alone. You hear changes at once.

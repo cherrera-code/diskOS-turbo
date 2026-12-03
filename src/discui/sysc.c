@@ -173,6 +173,7 @@ static void on_line(struct lconn *c, char *line, void *arg)
 	} else if (!strcmp(tag, "!state")) {
 		parse_screen(line, "screen");
 		app.sys.volume = kv_get_int(line, "vol", 0);
+		app.sys.jack = kv_get_int(line, "jack", 35);
 		kv_get(line, "usbname", app.sys.usb_name, sizeof(app.sys.usb_name));
 		kv_get(line, "btdev", app.sys.bt_dev, sizeof(app.sys.bt_dev));
 		parse_bt(line, "btname", "btbat", "btcodec");
@@ -197,6 +198,9 @@ static void on_line(struct lconn *c, char *line, void *arg)
 		kv_get(line, "dev", app.sys.bt_dev, sizeof(app.sys.bt_dev));
 		parse_bt(line, "name", "battery", "codec");
 		app_notify(EV_SYS);
+	} else if (!strcmp(tag, "!jack")) {
+		app.sys.jack = kv_get_int(line, "jack", 35);
+		app_notify(EV_SYS | EV_EQ);
 	} else if (!strcmp(tag, "!usbdac")) {
 		kv_get(line, "usbname", app.sys.usb_name, sizeof(app.sys.usb_name));
 		app_notify(EV_SYS);

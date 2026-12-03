@@ -12,6 +12,7 @@
 
 static struct lconn watch;
 static guint watch_src, retry_src;
+static bool in35, in44;
 
 int hw_request(const char *cmd, char *reply, size_t len)
 {
@@ -97,11 +98,59 @@ static void on_jack(bool plugged)
 		mpdc_report("pause");
 }
 
+static void jack_update(bool now35, bool now44)
+{
+	bool new35 = now35 && !in35, new44 = now44 && !in44;
+	int was = sys.jack;
+	char line[32];
+
+	in35 = now35;
+	in44 = now44;
+	if (new35 != new44)
+		sys.jack = new44 ? 44 : 35;
+	else if (now35 != now44)
+		sys.jack = now44 ? 44 : 35;
+	if (sys.jack == was)
+		return;
+	logmsg(LOG_INFO, "headphones: %s mm jack active", sys.jack == 44 ? "4.4" : "3.5");
+	state_set_int("audio.jack", sys.jack);
+	eq_apply();
+	snprintf(line, sizeof(line), "!jack jack=%d\n", sys.jack);
+	ev_send(line);
+}
+
+int hw_jack_command(const char *verb, const char *arg, struct kvbuf *out, char *err, size_t errlen)
+{
+	bool plug = !strcmp(verb, "plug");
+	struct kvbuf b;
+
+	if (sys.fake_hw && (plug || !strcmp(verb, "unplug")) && (!strcmp(arg, "35") || !strcmp(arg, "44"))) {
+		bool j35 = arg[0] == '3' ? plug : in35, j44 = arg[0] == '4' ? plug : in44;
+		if (j35 != in35 || j44 != in44) {
+			jack_update(j35, j44);
+			on_jack(j35 || j44);
+		}
+	} else if (verb[0]) {
+		snprintf(err, errlen, sys.fake_hw ? "usage: jack [plug|unplug 35|44]" : "usage: jack");
+		return -1;
+	}
+	kv_init(&b);
+	kv_raw(&b, "= jack");
+	kv_int(&b, "active", sys.jack);
+	kv_int(&b, "jack35", in35);
+	kv_int(&b, "jack44", in44);
+	kv_end(&b);
+	kv_append(out, b.s);
+	kv_free(&b);
+	return 0;
+}
+
 static void on_line(struct lconn *c, char *line, void *arg)
 {
 	(void)c;
 	(void)arg;
 	if (!strncmp(line, "!jack", 5)) {
+		jack_update(kv_get_int(line, "jack35", 0) > 0, kv_get_int(line, "jack44", 0) > 0);
 		on_jack(kv_get_int(line, "plugged", 1));
 	} else if (!strncmp(line, "!bat ", 5)) {
 		bat_event(line + 5);
@@ -147,6 +196,8 @@ static gboolean connect_watch(gpointer data)
 	watch_src = g_unix_fd_add(fd, G_IO_IN | G_IO_HUP | G_IO_ERR, on_watch, NULL);
 	hw_request("reload", NULL, 0);
 	volume_reapply();
+	if (hw_request("status", reply, sizeof(reply)) == 0)
+		jack_update(kv_get_int(reply, "jack35", 0) > 0, kv_get_int(reply, "jack44", 0) > 0);
 	if (hw_request("battery", reply, sizeof(reply)) == 0 && reply[2] == ' ') {
 		reply[strcspn(reply, "\n")] = 0;
 		bat_event(reply + 3);
@@ -166,6 +217,7 @@ static void schedule_retry(void)
 
 void hw_init(void)
 {
+	sys.jack = state_get_int("audio.jack", 35) == 44 ? 44 : 35;
 	if (sys.fake_hw) {
 		sys.bat = (struct bat){ .valid = true, .cap = 77, .mv = 3950, .ma = -30, .temp = 300 };
 		strcpy(sys.bat.state, "battery");

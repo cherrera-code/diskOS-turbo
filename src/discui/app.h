@@ -57,6 +57,7 @@ struct sysstate {
 	bool screen_on, dimmed, locked;
 	int volume;
 	enum out out;
+	int jack;
 	char usb_name[64];
 	char bt_dev[64];
 	char bt_name[64];

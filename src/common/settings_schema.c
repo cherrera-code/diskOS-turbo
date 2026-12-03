@@ -78,7 +78,8 @@ const struct set_def set_defs[] = {
 	B("audio.pause_usb_loss", "1", "audio", "Pause when USB DAC disconnects"),
 	B("audio.pause_jack_out", "1", "audio", "Pause when headphones unplugged"),
 
-	S("eq.dac", "", "", "Equalizer: headphones"),
+	S("eq.jack35", "", "", "Equalizer: headphones 3.5 mm"),
+	S("eq.jack44", "", "", "Equalizer: headphones 4.4 mm"),
 	S("eq.spdif", "", "", "Equalizer: S/PDIF"),
 	S("eq.bt", "", "", "Equalizer: Bluetooth"),
 	S("eq.usb", "", "", "Equalizer: USB DAC"),

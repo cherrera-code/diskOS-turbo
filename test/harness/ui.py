@@ -5,7 +5,7 @@ from dataclasses import dataclass, field
 
 from .proto import LineClient, ProtocolError
 
-INT_FIELDS = {"modal", "shade", "locked", "screen", "mpd", "state", "pos", "qlen", "elapsed", "vol", "out", "cover",
+INT_FIELDS = {"modal", "shade", "locked", "screen", "mpd", "state", "pos", "qlen", "elapsed", "vol", "out", "jack", "cover",
               "lyrics", "synced", "cvpage", "lyrline", "lyrms", "depth", "toastn", "list", "first", "safe", "shutdown",
               "busy"}
 SIGNATURE = ("nav", "page", "view", "depth", "modalk", "modalt", "shade", "cvpage", "locked")

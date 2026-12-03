@@ -14,7 +14,7 @@
 #define BT_PREFIX "eq.btname."
 
 static const char *const outputs[] = { "dac", "spdif", "bt", "usb" };
-static const char *const keys[] = { "eq.dac", "eq.spdif", "eq.bt", "eq.usb" };
+static const char *const keys[] = { "eq.jack35", "eq.jack44", "eq.spdif", "eq.bt", "eq.usb" };
 static char *written[G_N_ELEMENTS(outputs)];
 
 static struct eq_preset dirty;
@@ -45,11 +45,17 @@ static const char *bt_device_id(void)
 	return state_get_str(key);
 }
 
-static const char *resolve(int out)
+static const char *resolve(const char *out)
 {
-	const char *dev = out == 2 ? bt_device_id() : NULL;
+	const char *dev = !strcmp(out, "bt") ? bt_device_id() : NULL;
+	char key[16];
 
-	return dev ? dev : set_get(keys[out]);
+	if (dev)
+		return dev;
+	if (!strcmp(out, "dac"))
+		return set_get(sys.jack == 44 ? "eq.jack44" : "eq.jack35");
+	snprintf(key, sizeof(key), "eq.%s", out);
+	return set_get(key);
 }
 
 static bool is_dirty(const char *id)
@@ -69,7 +75,7 @@ static int load(const char *id, struct eq_preset *p)
 void eq_apply(void)
 {
 	for (int i = 0; i < (int)G_N_ELEMENTS(outputs); i++) {
-		const char *id = resolve(i);
+		const char *id = resolve(outputs[i]);
 		char file[16], text[4096] = "";
 		struct eq_preset p;
 
