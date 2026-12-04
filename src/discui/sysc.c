@@ -239,6 +239,8 @@ static void on_line(struct lconn *c, char *line, void *arg)
 		app_notify(EV_SETTINGS);
 	} else if (!strcmp(tag, "!eq")) {
 		app_notify(EV_EQ);
+	} else if (!strcmp(tag, "!fav")) {
+		app_notify(EV_FAV);
 	} else if (!strcmp(tag, "!mount")) {
 		fsdir_invalidate();
 		lyrics_invalidate();

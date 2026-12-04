@@ -98,13 +98,13 @@ bool action_run(const char *a)
 		return true;
 	if (sys.mode == MODE_BTRX && (!strcmp(a, "play_pause") || !strcmp(a, "next") || !strcmp(a, "prev"))) {
 		bt_rx_action(a);
-	} else if (sys.mode == MODE_BTRX && (!strncmp(a, "seek_", 5) || !strcmp(a, "order"))) {
+	} else if (sys.mode == MODE_BTRX && (!strncmp(a, "seek_", 5) || !strcmp(a, "order") || !strcmp(a, "favorite") || !strcmp(a, "start_radio"))) {
 		return true;
 	} else if (sys.mode == MODE_BTRX && !strcmp(a, "bt")) {
 		ev_toast("Bluetooth stays on in receiver mode");
 	} else if (sys.mode == MODE_AIRPLAY && (!strcmp(a, "play_pause") || !strcmp(a, "next") || !strcmp(a, "prev"))) {
 		airplay_action(a);
-	} else if (sys.mode == MODE_AIRPLAY && (!strncmp(a, "seek_", 5) || !strcmp(a, "order"))) {
+	} else if (sys.mode == MODE_AIRPLAY && (!strncmp(a, "seek_", 5) || !strcmp(a, "order") || !strcmp(a, "favorite") || !strcmp(a, "start_radio"))) {
 		return true;
 	} else if (sys.mode == MODE_AIRPLAY && (!strcmp(a, "bt") || !strcmp(a, "wifi"))) {
 		ev_toast(a[0] == 'b' ? "Bluetooth is off in AirPlay mode" : "Wi-Fi stays on in AirPlay mode");
@@ -140,6 +140,10 @@ bool action_run(const char *a)
 				break;
 			}
 		power_sleep_timer(next);
+	} else if (!strcmp(a, "favorite")) {
+		mpdc_toggle_favorite(NULL, NULL, 0, true);
+	} else if (!strcmp(a, "start_radio")) {
+		mpdc_start_radio();
 	} else if (!strcmp(a, "poweroff")) {
 		power_off(false);
 	} else {

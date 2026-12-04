@@ -4,8 +4,8 @@ from harness.ui import PLAY
 
 pytestmark = pytest.mark.ui
 
-TILES = {"Playing": "nowplaying", "Folders": "folders", "Playlists": "playlists", "Library": "library",
-         "Queue": "queue", "Settings": "settings"}
+TILES = {"Jump Back In": "jump", "Playing": "nowplaying", "Folders": "folders", "Playlists": "playlists",
+         "Library": "library", "Queue": "queue", "Settings": "settings"}
 
 
 def shade_open(ui):
@@ -45,7 +45,7 @@ def test_home_command_pops_everything(ui):
     assert (st["nav"], st["modal"], st["shade"]) == ("home", 0, 0)
 
 
-@pytest.mark.parametrize("name", ["home", "folders", "nowplaying", "queue", "playlists", "library", "settings",
+@pytest.mark.parametrize("name", ["home", "jump", "folders", "nowplaying", "queue", "playlists", "library", "settings",
                                   "wifi", "bluetooth", "eq"])
 def test_goto_every_named_screen(ui, name):
     ui.goto(name)

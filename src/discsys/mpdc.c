@@ -1,6 +1,7 @@
 #include "discsys.h"
 
 #include <disc/conn.h>
+#include <disc/history.h>
 #include <disc/paths.h>
 #include <disc/settings.h>
 #include <stdio.h>
@@ -13,9 +14,27 @@
 #define TIMEOUT_MS 2000
 #define CONNECT_MS 200
 #define IDLE_MASK (MPD_IDLE_PLAYER | MPD_IDLE_MIXER | MPD_IDLE_OUTPUT | MPD_IDLE_OPTIONS | MPD_IDLE_QUEUE)
+#define HIST_MIN_PLAY_MS 30000U
+
+struct tracked_song {
+	bool active;
+	int id;
+	char uri[512];
+	char artist[256];
+	char album[256];
+	char title[256];
+	char genre[128];
+	char date[64];
+	unsigned dur_ms;
+	unsigned played_ms;
+	unsigned last_elapsed_ms;
+	gint64 play_since;
+	bool recorded;
+};
 
 static struct mpd_connection *cmd, *idle;
-static guint idle_src, retry_src;
+static guint idle_src, retry_src, track_src;
+static struct tracked_song cur_song = { .id = -1 };
 
 static struct mpd_connection *connect_mpd(unsigned timeout_ms)
 {
@@ -71,6 +90,157 @@ void mpdc_report(const char *what)
 		logmsg(LOG_WARNING, "mpd %s: %s", what, mpd_connection_get_error_message(cmd));
 }
 
+static void copy_tag(char *dst, size_t len, const struct mpd_song *s, enum mpd_tag_type tag)
+{
+	const char *v = mpd_song_get_tag(s, tag, 0);
+
+	snprintf(dst, len, "%s", v ? v : "");
+}
+
+static unsigned track_threshold_ms(const struct tracked_song *t)
+{
+	if (t->dur_ms > 0) {
+		unsigned half = (t->dur_ms + 1) / 2;
+		return half < HIST_MIN_PLAY_MS ? half : HIST_MIN_PLAY_MS;
+	}
+	return HIST_MIN_PLAY_MS;
+}
+
+static void track_stop_timer(void)
+{
+	if (track_src) {
+		g_source_remove(track_src);
+		track_src = 0;
+	}
+}
+
+static void track_accrue(gint64 now)
+{
+	if (cur_song.active && cur_song.play_since > 0) {
+		gint64 delta = now - cur_song.play_since;
+		if (delta > 0)
+			cur_song.played_ms += (unsigned)delta;
+		cur_song.play_since = now;
+	}
+}
+
+static void track_maybe_record(void)
+{
+	if (!cur_song.active || cur_song.recorded || !cur_song.uri[0])
+		return;
+	if (cur_song.played_ms < track_threshold_ms(&cur_song))
+		return;
+	struct hist_entry e = {
+		.ts = 0,
+		.uri = cur_song.uri,
+		.artist = cur_song.artist,
+		.album = cur_song.album,
+		.title = cur_song.title,
+		.genre = cur_song.genre,
+		.date = cur_song.date,
+		.ms_played = cur_song.played_ms,
+	};
+	cur_song.recorded = true;
+	if (hist_record(&e) != 0)
+		logmsg(LOG_WARNING, "history: failed to record %s", cur_song.uri);
+}
+
+static gboolean track_due(gpointer data)
+{
+	(void)data;
+	track_src = 0;
+	if (!cur_song.active || sys.play != PS_PLAY)
+		return G_SOURCE_REMOVE;
+	track_accrue(now_ms());
+	track_maybe_record();
+	if (!cur_song.recorded) {
+		unsigned thr = track_threshold_ms(&cur_song);
+		unsigned rem = thr > cur_song.played_ms ? thr - cur_song.played_ms : 1;
+		track_src = g_timeout_add(rem, track_due, NULL);
+	}
+	return G_SOURCE_REMOVE;
+}
+
+static void track_schedule(void)
+{
+	if (!cur_song.active || cur_song.recorded || sys.play != PS_PLAY || track_src)
+		return;
+	unsigned thr = track_threshold_ms(&cur_song);
+	unsigned rem = thr > cur_song.played_ms ? thr - cur_song.played_ms : 1;
+	track_src = g_timeout_add(rem, track_due, NULL);
+}
+
+static void track_reset(void)
+{
+	track_stop_timer();
+	memset(&cur_song, 0, sizeof(cur_song));
+	cur_song.id = -1;
+}
+
+static void track_load(struct mpd_connection *c, int song_id, unsigned elapsed_ms, unsigned total_ms)
+{
+	struct mpd_song *s = mpd_run_current_song(c);
+
+	track_reset();
+	if (!s) {
+		mpdc_report("currentsong");
+		return;
+	}
+	const char *uri = mpd_song_get_uri(s);
+	if (!uri || !uri[0]) {
+		mpd_song_free(s);
+		return;
+	}
+	cur_song.active = true;
+	cur_song.id = song_id;
+	snprintf(cur_song.uri, sizeof(cur_song.uri), "%s", uri);
+	copy_tag(cur_song.artist, sizeof(cur_song.artist), s, MPD_TAG_ARTIST);
+	if (!cur_song.artist[0])
+		copy_tag(cur_song.artist, sizeof(cur_song.artist), s, MPD_TAG_ALBUM_ARTIST);
+	copy_tag(cur_song.album, sizeof(cur_song.album), s, MPD_TAG_ALBUM);
+	copy_tag(cur_song.title, sizeof(cur_song.title), s, MPD_TAG_TITLE);
+	copy_tag(cur_song.genre, sizeof(cur_song.genre), s, MPD_TAG_GENRE);
+	copy_tag(cur_song.date, sizeof(cur_song.date), s, MPD_TAG_DATE);
+	cur_song.dur_ms = mpd_song_get_duration_ms(s);
+	if (!cur_song.dur_ms)
+		cur_song.dur_ms = mpd_song_get_duration(s) * 1000U;
+	if (!cur_song.dur_ms)
+		cur_song.dur_ms = total_ms;
+	cur_song.last_elapsed_ms = elapsed_ms;
+	mpd_song_free(s);
+}
+
+static void track_update(struct mpd_connection *c, int song_id, unsigned elapsed_ms, unsigned total_ms)
+{
+	gint64 now = now_ms();
+
+	track_accrue(now);
+	bool restarted = cur_song.active && cur_song.recorded && song_id == cur_song.id &&
+			 cur_song.last_elapsed_ms > 5000 && elapsed_ms < 2000;
+	if (sys.play == PS_STOP || song_id < 0) {
+		track_maybe_record();
+		track_reset();
+		return;
+	}
+	if (!cur_song.active || cur_song.id != song_id || restarted) {
+		track_maybe_record();
+		track_load(c, song_id, elapsed_ms, total_ms);
+	}
+	if (!cur_song.active)
+		return;
+	cur_song.last_elapsed_ms = elapsed_ms;
+	if (sys.play == PS_PLAY) {
+		if (!cur_song.play_since)
+			cur_song.play_since = now;
+		track_maybe_record();
+		track_schedule();
+	} else {
+		cur_song.play_since = 0;
+		track_stop_timer();
+		track_maybe_record();
+	}
+}
+
 void mpdc_refresh(void)
 {
 	struct mpd_connection *c = mpdc();
@@ -95,8 +265,12 @@ void mpdc_refresh(void)
 		sys.play = PS_UNKNOWN;
 	}
 	int vol = mpd_status_get_volume(s);
+	int song_id = mpd_status_get_song_id(s);
+	unsigned elapsed_ms = mpd_status_get_elapsed_ms(s);
+	unsigned total_ms = mpd_status_get_total_time(s) * 1000U;
 	bool err = mpd_status_get_error(s) != NULL;
 	mpd_status_free(s);
+	track_update(c, song_id, elapsed_ms, total_ms);
 	if (vol >= 0 && vol != sys.volume && sys.outputs_enabled == 1)
 		volume_on_mixer(vol);
 	if (prev != sys.play) {
@@ -144,6 +318,56 @@ void mpdc_apply_crossfade(void)
 		secs = 0;
 	if (c && !mpd_run_crossfade(c, (unsigned)secs))
 		mpdc_report("crossfade");
+}
+
+int mpdc_toggle_favorite(const char *uri, char *resolved, size_t rlen, bool toast)
+{
+	char buf[512];
+	const char *target = uri;
+	struct kvbuf b;
+
+	if (!target || !target[0]) {
+		struct mpd_connection *c = mpdc();
+		struct mpd_song *s = c ? mpd_run_current_song(c) : NULL;
+		if (!s) {
+			if (c)
+				mpdc_report("currentsong");
+			if (toast)
+				ev_toast("No track playing");
+			return -1;
+		}
+		const char *u = mpd_song_get_uri(s);
+		snprintf(buf, sizeof(buf), "%s", u ? u : "");
+		mpd_song_free(s);
+		if (!buf[0]) {
+			if (toast)
+				ev_toast("No track playing");
+			return -1;
+		}
+		target = buf;
+	}
+	int r = fav_toggle(target);
+	if (r < 0) {
+		logmsg(LOG_WARNING, "favorites: failed to toggle %s", target);
+		if (toast)
+			ev_toast("Couldn't update favorites");
+		return -1;
+	}
+	if (resolved && rlen)
+		snprintf(resolved, rlen, "%s", target);
+	kv_init(&b);
+	kv_raw(&b, "!fav");
+	kv_int(&b, "fav", r);
+	kv_str(&b, "uri", target);
+	ev_kv(&b);
+	if (toast)
+		ev_toast(r ? "Added to favorites" : "Removed from favorites");
+	return r;
+}
+
+void mpdc_start_radio(void)
+{
+	ev_toast("Start radio");
 }
 
 static void schedule_retry(void);
@@ -197,6 +421,9 @@ static gboolean on_idle(gint fd, GIOCondition cond, gpointer data)
 	return G_SOURCE_CONTINUE;
 lost:
 	logmsg(LOG_WARNING, "mpd idle connection lost");
+	track_accrue(now_ms());
+	track_maybe_record();
+	track_reset();
 	idle_src = 0;
 	idle_close();
 	if (cmd)

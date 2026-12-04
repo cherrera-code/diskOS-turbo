@@ -209,6 +209,22 @@ static void handle(struct client *cl, char *line)
 			ok(cl);
 		else
 			err(cl, "unknown action");
+	} else if (!strcmp(cmd, "favorite")) {
+		char uri[512] = "", resolved[512] = "";
+		if (!kv_get(line, "uri", uri, sizeof(uri))) {
+			const char *rest = rest_of_line(line, 1);
+			if (*rest)
+				kv_decode(rest, strcspn(rest, "\r\n"), uri, sizeof(uri));
+		}
+		int r = mpdc_toggle_favorite(uri[0] ? uri : NULL, resolved, sizeof(resolved), false);
+		if (r < 0) {
+			err(cl, "no track playing");
+		} else {
+			kv_raw(&b, "ok");
+			kv_int(&b, "fav", r);
+			kv_str(&b, "uri", resolved);
+			reply(cl, &b);
+		}
 	} else if (!strcmp(cmd, "vol")) {
 		if (a1[0] == '+' || a1[0] == '-')
 			volume_step(atoi(a1));

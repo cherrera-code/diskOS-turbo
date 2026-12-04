@@ -97,6 +97,8 @@ void mpdc_refresh(void);
 void mpdc_apply_order(void);
 void mpdc_apply_replaygain(void);
 void mpdc_apply_crossfade(void);
+int mpdc_toggle_favorite(const char *uri, char *resolved, size_t rlen, bool toast);
+void mpdc_start_radio(void);
 
 void library_init(void);
 void library_on_mpd(void);

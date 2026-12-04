@@ -72,6 +72,8 @@ int main(void)
 	CHECK(set_choice_index(set_lookup("ui.accent"), "auto") == 9);
 	CHECK(set_put("ui.cover_mode", "cd") == 0);
 	CHECK(set_put("ui.accent", "auto") == 0);
+	CHECK(set_put("keys.power.double.on", "favorite") == 0);
+	CHECK(set_put("keys.power.double.off", "start_radio") == 0);
 
 	f = fopen(path, "w");
 	fprintf(f, "eq.dac=my:Warm\n");

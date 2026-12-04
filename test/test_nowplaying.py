@@ -1,8 +1,10 @@
+import os
 import re
 
 import pytest
 
 from harness.ui import PAUSE, PLAY
+from harness.util import until
 
 pytestmark = pytest.mark.ui
 
@@ -27,7 +29,11 @@ def now_playing(ui, mpd, *uris, play=True):
 
 
 def buttons(ui):
-    return sorted((t for t in ui.targets() if t.kind == "button"), key=lambda t: (t.y > 250, t.x))
+    return sorted((t for t in ui.targets() if t.kind == "button"), key=lambda t: (t.y > 250, t.y > 175, t.x))
+
+
+def fav_button(ui):
+    return next(t for t in ui.targets() if t.kind == "button" and t.text in ("♡", "♥"))
 
 
 def transport(ui):
@@ -76,10 +82,25 @@ def test_buttons_layout(ui, mpd):
     now_playing(ui, mpd, LONG)
     queue, menu_btn = buttons(ui)[:2]
     assert queue.x < 100 < 260 < menu_btn.x
+    fav = fav_button(ui)
+    assert fav.x > 260 and menu_btn.y < fav.y < 240
     prev, play, nxt = transport(ui)
     assert prev.x < play.x < nxt.x
     assert play.w > prev.w == nxt.w
     assert all(280 < b.y < 340 for b in (prev, play, nxt))
+
+
+def test_favorite_heart_toggles_and_persists(stack, ui, mpd):
+    now_playing(ui, mpd, DAWN)
+    fav_path = os.path.join(stack.data, "favorites.txt")
+    assert fav_button(ui).text == "♡"
+    tap(ui, fav_button(ui))
+    until(lambda: fav_button(ui).text == "♥", "heart to fill")
+    assert os.path.exists(fav_path)
+    assert open(fav_path).read().splitlines() == [DAWN]
+    tap(ui, fav_button(ui))
+    until(lambda: fav_button(ui).text == "♡", "heart to clear")
+    assert open(fav_path).read().splitlines() == []
 
 
 def test_transport_buttons_drive_mpd(ui, mpd):

@@ -1,6 +1,7 @@
 #include "mpdc.h"
 #include "ui.h"
 
+#include <disc/history.h>
 #include <disc/lyrics.h>
 #include <disc/settings.h>
 #include <math.h>
@@ -17,6 +18,7 @@
 
 struct np {
 	lv_obj_t *scr, *ring, *time, *fmt, *box, *img, *disc, *spindle, *title, *artist, *play_lbl, *seek_lbl, *ctl[3];
+	lv_obj_t *fav_btn, *fav_lbl;
 	lv_timer_t *anim;
 	int angle, mode;
 	bool scrub;
@@ -123,12 +125,22 @@ static void update_cover(struct np *n)
 	lv_obj_center(n->img);
 }
 
+static void update_fav(struct np *n)
+{
+	bool has = app.mpd.cur.uri[0] != 0;
+	bool fav = has && fav_has(app.mpd.cur.uri);
+
+	lv_label_set_text(n->fav_lbl, fav ? "♥" : "♡");
+	lv_obj_set_style_text_color(n->fav_lbl, fav ? app.accent : has ? lv_color_hex(0x9a9a9a) : lv_color_hex(0x404040), 0);
+}
+
 static void update_accent(struct np *n)
 {
 	lv_obj_set_style_arc_color(n->ring, app.accent, LV_PART_INDICATOR);
 	lv_obj_set_style_bg_color(n->ring, app.accent, LV_PART_KNOB);
 	for (int i = 0; i < 3; i++)
 		lv_obj_set_style_bg_color(n->ctl[i], app.accent, 0);
+	update_fav(n);
 }
 
 static void layout_mode(struct np *n)
@@ -200,6 +212,8 @@ static void on_event(uint32_t evs, void *ctx)
 		layout_mode(n);
 	if (evs & EV_SONG)
 		update_song(n);
+	if (evs & (EV_SONG | EV_FAV))
+		update_fav(n);
 	if (evs & EV_COVER)
 		update_cover(n);
 	if (evs & (EV_COVER | EV_SETTINGS))
@@ -417,6 +431,16 @@ static void open_queue(lv_event_t *e)
 	nav_push(&scr_queue, NULL);
 }
 
+static void toggle_fav(lv_event_t *e)
+{
+	(void)e;
+	if (!app.mpd.cur.uri[0]) {
+		ui_toast("Nothing playing");
+		return;
+	}
+	sysc_send("favorite");
+}
+
 static void on_delete(lv_event_t *e)
 {
 	struct np *n = lv_event_get_user_data(e);
@@ -500,6 +524,11 @@ static lv_obj_t *create(void *arg)
 	b = ui_round_button(n->scr, LV_SYMBOL_BARS, 40, open_menu, n);
 	lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
 	lv_obj_align(b, LV_ALIGN_CENTER, 128, -30);
+	n->fav_btn = ui_round_button(n->scr, "♡", 40, toggle_fav, n);
+	lv_obj_set_style_bg_opa(n->fav_btn, LV_OPA_TRANSP, 0);
+	n->fav_lbl = lv_obj_get_child(n->fav_btn, 0);
+	lv_obj_set_style_text_font(n->fav_lbl, app.font.l, 0);
+	lv_obj_align(n->fav_btn, LV_ALIGN_CENTER, 128, 20);
 
 	n->seek_lbl = ui_label(n->scr, app.font.clock, "");
 	lv_obj_set_style_bg_color(n->seek_lbl, lv_color_black(), 0);
@@ -513,7 +542,7 @@ static lv_obj_t *create(void *arg)
 	update_accent(n);
 	update_song(n);
 	update_state(n);
-	app_listen(n->scr, EV_STATUS | EV_SONG | EV_COVER | EV_SECOND | EV_SETTINGS | EV_SYS | EV_VOLUME, on_event, n);
+	app_listen(n->scr, EV_STATUS | EV_SONG | EV_COVER | EV_SECOND | EV_SETTINGS | EV_SYS | EV_VOLUME | EV_FAV, on_event, n);
 	lv_obj_add_event_cb(n->scr, on_delete, LV_EVENT_DELETE, n);
 	return n->scr;
 }

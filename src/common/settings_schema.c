@@ -16,7 +16,8 @@
 
 #define ACTIONS "none=Nothing|play_pause=Play / pause|next=Next track|prev=Previous track|vol_up=Volume up|" \
 	"vol_down=Volume down|seek_fwd=Seek forward|seek_back=Seek back|screen=Screen on / off|lock=Lock|" \
-	"order=Cycle play order|bt=Bluetooth on / off|wifi=Wi-Fi on / off|sleep=Sleep timer"
+	"order=Cycle play order|bt=Bluetooth on / off|wifi=Wi-Fi on / off|sleep=Sleep timer|" \
+	"favorite=Toggle favorite|start_radio=Start radio"
 
 #define KEY(k, p, on, off, lb) \
 	E("keys." k "." p ".on", on, ACTIONS, "buttons", lb), \

@@ -138,7 +138,7 @@ int coverview_page(void);
 int coverview_line(void);
 lv_obj_t *ui_modal(void (*closed)(void *ctx), void *ctx);
 
-extern const struct screen_ops scr_home, scr_folders, scr_np, scr_queue, scr_playlists, scr_playlist, scr_library,
+extern const struct screen_ops scr_home, scr_jump, scr_folders, scr_np, scr_queue, scr_playlists, scr_playlist, scr_library,
 	scr_settings, scr_settings_page, scr_wifi, scr_bt, scr_mode, scr_eq, scr_eq_presets, scr_eq_edit, scr_eq_param,
 	scr_eq_filter, scr_credits;
 
