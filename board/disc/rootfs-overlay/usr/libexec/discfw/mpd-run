@@ -38,7 +38,7 @@ database {
 	compress "no"
 }
 auto_update "no"
-metadata_to_use "artist,artistsort,albumartist,albumartistsort,album,albumsort,title,titlesort,track,disc,genre,date,originaldate,composer,composersort,performer,conductor,ensemble,work,movement,movementnumber,showmovement,grouping,label,mood,name,comment"
+metadata_to_use "artist,artistsort,albumartist,albumartistsort,album,title,track,disc,genre,date,composer,composersort"
 log_file "syslog"
 log_level "warning"
 bind_to_address "/run/mpd.sock"

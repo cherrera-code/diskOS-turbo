@@ -74,6 +74,19 @@ static void flush_fb(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 	int32_t w = lv_area_get_width(a);
 	uint8_t *page = fb.mem + fb.v.yoffset * fb.stride + fb.v.xoffset * fb.bpp;
 
+	if (fb.rot == 180 && fb.bpp == 4) {
+		int32_t mx = fb.v.xres - 1, my = fb.v.yres - 1;
+		for (int32_t y = a->y1; y <= a->y2; y++, px += w * 4) {
+			const uint32_t *s = (const uint32_t *)px;
+			uint32_t *dst = (uint32_t *)(page + (size_t)(my - y) * fb.stride) + (mx - a->x2);
+			for (int32_t x = 0; x < w; x++)
+				dst[x] = s[w - 1 - x];
+		}
+		mark_first_frame(d);
+		lv_display_flush_ready(d);
+		return;
+	}
+
 	for (int32_t y = a->y1; y <= a->y2; y++, px += w * fb.bpp) {
 		int x0, y0, x1, y1;
 

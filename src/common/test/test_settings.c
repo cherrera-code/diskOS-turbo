@@ -62,6 +62,17 @@ int main(void)
 	CHECK(set_choice_label(d, 4, buf, sizeof(buf)) && !strcmp(buf, "Non-oversampling"));
 	CHECK(set_choice_index(d, "wideband") == 5);
 
+	CHECK(!strcmp(set_get("play.replaygain"), "auto"));
+	CHECK(set_get_int("play.crossfade_s") == 0);
+	CHECK(set_put("play.crossfade_s", "13") == -2);
+	CHECK(set_put("play.crossfade_s", "-1") == -2);
+	CHECK(set_put("play.crossfade_s", "5") == 0);
+	CHECK(set_get_int("play.crossfade_s") == 5);
+	CHECK(set_choice_index(set_lookup("ui.cover_mode"), "cd") == 4);
+	CHECK(set_choice_index(set_lookup("ui.accent"), "auto") == 9);
+	CHECK(set_put("ui.cover_mode", "cd") == 0);
+	CHECK(set_put("ui.accent", "auto") == 0);
+
 	f = fopen(path, "w");
 	fprintf(f, "eq.dac=my:Warm\n");
 	fclose(f);

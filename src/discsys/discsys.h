@@ -96,6 +96,7 @@ void mpdc_report(const char *what);
 void mpdc_refresh(void);
 void mpdc_apply_order(void);
 void mpdc_apply_replaygain(void);
+void mpdc_apply_crossfade(void);
 
 void library_init(void);
 void library_on_mpd(void);

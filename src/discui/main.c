@@ -217,8 +217,20 @@ void fonts_init(void)
 lv_color_t accent_color(int idx)
 {
 	static const uint32_t accents[] = { 0x009688, 0x00BCD4, 0x2196F3, 0x9C27B0, 0xE91E63, 0xFF2A2A, 0xFF8000, 0xFFC400, 0x4CAF50 };
+	int n = (int)(sizeof(accents) / sizeof(accents[0]));
 
-	return lv_color_hex(accents[idx >= 0 && idx < (int)(sizeof(accents) / sizeof(accents[0])) ? idx : 0]);
+	if (idx == n) {
+		lv_color_t c;
+		return cover_accent(&c) ? c : lv_color_hex(accents[0]);
+	}
+	return lv_color_hex(accents[idx >= 0 && idx < n ? idx : 0]);
+}
+
+static void on_cover_accent(uint32_t evs, void *ctx)
+{
+	(void)evs;
+	(void)ctx;
+	ui_accent_refresh();
 }
 
 void theme_apply(lv_display_t *d)
@@ -286,6 +298,7 @@ int main(int argc, char **argv)
 	input_set_back_handler(nav_back);
 	state_load();
 	cover_init();
+	app_listen(lv_layer_top(), EV_COVER, on_cover_accent, NULL);
 	lyrics_init();
 	through_init();
 	mpdc_init();

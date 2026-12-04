@@ -856,7 +856,9 @@ static lv_obj_t *page_create(void *arg)
 	else if (!strcmp(p->id, "library"))
 		p->timer = lv_timer_create(timer_cb, 2000, p);
 	refresh(p);
-	app_listen(p->scr, EV_SETTINGS | EV_SYS | (!strcmp(p->id, "library") ? EV_UPDATE | EV_DB : 0) | (!strcmp(p->id, "audio") ? EV_EQ : 0),
+	app_listen(p->scr,
+		   EV_SETTINGS | EV_SYS | (!strcmp(p->id, "library") ? EV_UPDATE | EV_DB : 0) |
+			   (!strcmp(p->id, "audio") ? EV_EQ : 0) | (!strcmp(p->id, "display") ? EV_COVER : 0),
 		   on_event, p);
 	lv_obj_add_event_cb(p->scr, on_delete, LV_EVENT_DELETE, p);
 	return p->scr;

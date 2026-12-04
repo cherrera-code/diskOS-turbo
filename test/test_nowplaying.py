@@ -229,14 +229,16 @@ def test_menu_cover_style_sets_setting(stack, ui, mpd, dsys):
     now_playing(ui, mpd, LONG)
     st = menu(ui, "Cover style")
     assert (st["modalk"], st["modalt"]) == ("pick", "Cover")
-    assert ui.rows().texts() == ["None", "Static", "Rotating", "Vinyl"]
+    assert ui.rows().texts() == ["None", "Static", "Rotating", "Vinyl", "CD"]
     assert active(ui) == ["Static"]
-    mark = stack.watch.mark()
-    ui.tap_row("Vinyl")
-    stack.watch.wait("set", lambda kv: kv["key"] == "ui.cover_mode", since=mark)
-    assert dsys.get("ui.cover_mode") == "vinyl"
-    menu(ui, "Cover style")
-    assert active(ui) == ["Vinyl"]
+    for label, val in [("Vinyl", "vinyl"), ("CD", "cd")]:
+        mark = stack.watch.mark()
+        ui.tap_row(label)
+        stack.watch.wait("set", lambda kv: kv["key"] == "ui.cover_mode", since=mark)
+        assert dsys.get("ui.cover_mode") == val
+        menu(ui, "Cover style")
+        assert active(ui) == [label]
+    ui.back()
 
 
 def test_menu_sleep_timer(stack, ui, mpd, dsys):

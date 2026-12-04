@@ -169,7 +169,8 @@ def test_library_reset_cancel(stack, ui):
 
 
 @pytest.mark.parametrize("key, label, value, shown", [("ui.font", "Font size", "large", "Large"),
-                                                      ("ui.accent", "Accent color", "purple", "Purple")])
+                                                      ("ui.accent", "Accent color", "purple", "Purple"),
+                                                      ("ui.accent", "Accent color", "auto", "Auto")])
 def test_restart_setting_respawns_ui_on_display_page(stack, ui, dsys, key, label, value, shown):
     ui.page("display")
     ui.tap_row(label)

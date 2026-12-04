@@ -116,8 +116,14 @@ void cover_poll(void);
 void cover_request(const char *uri);
 const lv_image_dsc_t *cover_current(void);
 const lv_image_dsc_t *cover_placeholder(void);
+const lv_image_dsc_t *cover_thumb(void);
+const lv_image_dsc_t *cover_placeholder_thumb(void);
+const lv_image_dsc_t *cd_spindle(void);
+bool cover_accent(lv_color_t *out);
 const lv_image_dsc_t *vinyl_disc(void);
 const lv_image_dsc_t *vinyl_label(void);
+bool ui_accent_auto(void);
+void ui_accent_refresh(void);
 
 struct lyr_found;
 void lyrics_init(void);

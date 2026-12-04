@@ -16,6 +16,8 @@
 #include <sys/stat.h>
 
 #define SIZE 360
+#define THUMB_PX 172
+#define CD_SPINDLE_PX 68
 #define CACHE 4
 #define MAX_FILE (12 << 20)
 #define MAX_PIXELS (6 << 20)
@@ -26,13 +28,17 @@
 struct entry {
 	char *key;
 	uint8_t *buf;
+	uint8_t *thumb_buf;
 	lv_image_dsc_t dsc;
+	lv_image_dsc_t thumb_dsc;
+	lv_color_t accent;
+	bool has_accent;
 	unsigned age;
 };
 
 static struct entry cache[CACHE];
 static unsigned age;
-static const lv_image_dsc_t *current;
+static struct entry *current_entry;
 static char current_key[1100];
 
 static pthread_t thread;
@@ -40,7 +46,9 @@ static pthread_mutex_t mu = PTHREAD_MUTEX_INITIALIZER;
 static pthread_cond_t cv = PTHREAD_COND_INITIALIZER;
 static char *job_uri, *job_dir, *job_key;
 static char *done_key;
-static uint8_t *done_buf;
+static uint8_t *done_buf, *done_thumb;
+static lv_color_t done_accent;
+static bool done_has_accent;
 static bool done;
 static char *mpd_sock;
 
@@ -282,16 +290,163 @@ static uint8_t *embedded(struct mpd_connection **c, const char *uri, size_t *len
 	return buf;
 }
 
+static uint32_t argb(float a, float r, float g, float b);
+static float clampf(float v);
+static float mix(float a, float b, float t);
+
+static uint8_t *make_thumb(const uint8_t *bgra360)
+{
+	uint8_t *dst = calloc(THUMB_PX * THUMB_PX, 4);
+	const float R = THUMB_PX / 2.0f;
+
+	if (!dst)
+		return NULL;
+	for (int y = 0; y < THUMB_PX; y++) {
+		int y0 = y * SIZE / THUMB_PX, y1 = (y + 1) * SIZE / THUMB_PX;
+		float dy = y + 0.5f - R;
+		if (y1 <= y0)
+			y1 = y0 + 1;
+		for (int x = 0; x < THUMB_PX; x++) {
+			float dx = x + 0.5f - R;
+			float edge = clampf(R - sqrtf(dx * dx + dy * dy));
+			if (edge <= 0.0f)
+				continue;
+			int x0 = x * SIZE / THUMB_PX, x1 = (x + 1) * SIZE / THUMB_PX;
+			unsigned b = 0, g = 0, r = 0, n = 0;
+			if (x1 <= x0)
+				x1 = x0 + 1;
+			for (int yy = y0; yy < y1; yy++) {
+				const uint8_t *p = bgra360 + ((size_t)yy * SIZE + x0) * 4;
+				for (int xx = x0; xx < x1; xx++, p += 4) {
+					b += p[0];
+					g += p[1];
+					r += p[2];
+					n++;
+				}
+			}
+			uint8_t *d = dst + ((size_t)y * THUMB_PX + x) * 4;
+			d[0] = b / n;
+			d[1] = g / n;
+			d[2] = r / n;
+			d[3] = (uint8_t)(edge * 255.0f + 0.5f);
+		}
+	}
+	return dst;
+}
+
+static bool extract_accent(const uint8_t *bgra, int w, int h, lv_color_t *out)
+{
+	uint64_t sum_r[18] = { 0 }, sum_g[18] = { 0 }, sum_b[18] = { 0 }, sum_w[18] = { 0 };
+	unsigned cnt[18] = { 0 };
+	int mx = w / 10, my = h / 10, best = -1;
+
+	for (int y = my; y < h - my; y += 4) {
+		const uint8_t *row = bgra + (size_t)y * w * 4;
+		for (int x = mx; x < w - mx; x += 4) {
+			const uint8_t *p = row + (size_t)x * 4;
+			if (p[3] < 128)
+				continue;
+			int b = p[0], g = p[1], r = p[2];
+			int cmax = r > g ? (r > b ? r : b) : (g > b ? g : b);
+			int cmin = r < g ? (r < b ? r : b) : (g < b ? g : b);
+			int delta = cmax - cmin;
+			int hdeg, bkt;
+			uint64_t wt;
+
+			if (cmax < 40 || cmin > 235 || delta < 28)
+				continue;
+			if (cmax == r) {
+				hdeg = (60 * (g - b)) / delta;
+				if (hdeg < 0)
+					hdeg += 360;
+			} else if (cmax == g) {
+				hdeg = 120 + (60 * (b - r)) / delta;
+			} else {
+				hdeg = 240 + (60 * (r - g)) / delta;
+			}
+			bkt = hdeg >= 360 ? 0 : hdeg / 20;
+			wt = (uint64_t)delta * (uint64_t)(128 + cmax / 2);
+			sum_r[bkt] += wt * (uint64_t)r;
+			sum_g[bkt] += wt * (uint64_t)g;
+			sum_b[bkt] += wt * (uint64_t)b;
+			sum_w[bkt] += wt;
+			cnt[bkt]++;
+		}
+	}
+	for (int i = 0; i < 18; i++)
+		if (cnt[i] >= 8 && (best < 0 || sum_w[i] > sum_w[best]))
+			best = i;
+	if (best < 0 || !sum_w[best])
+		return false;
+
+	float r = (float)(sum_r[best] / sum_w[best]) / 255.0f;
+	float g = (float)(sum_g[best] / sum_w[best]) / 255.0f;
+	float b = (float)(sum_b[best] / sum_w[best]) / 255.0f;
+	float cmax = fmaxf(r, fmaxf(g, b)), cmin = fminf(r, fminf(g, b)), delta = cmax - cmin;
+	float hue = 0.0f, s = cmax > 0.0f ? delta / cmax : 0.0f, v = cmax;
+
+	if (delta > 1e-5f) {
+		if (cmax == r)
+			hue = fmodf((g - b) / delta + 6.0f, 6.0f);
+		else if (cmax == g)
+			hue = (b - r) / delta + 2.0f;
+		else
+			hue = (r - g) / delta + 4.0f;
+	}
+	if (s < 0.45f)
+		s = 0.45f;
+	else if (s > 0.88f)
+		s = 0.88f;
+	if (v < 0.55f)
+		v = 0.55f;
+	else if (v > 0.92f)
+		v = 0.92f;
+
+	float c = v * s, x = c * (1.0f - fabsf(fmodf(hue, 2.0f) - 1.0f)), m = v - c;
+	int hi = (int)hue % 6;
+	switch (hi) {
+	case 0: r = c; g = x; b = 0; break;
+	case 1: r = x; g = c; b = 0; break;
+	case 2: r = 0; g = c; b = x; break;
+	case 3: r = 0; g = x; b = c; break;
+	case 4: r = x; g = 0; b = c; break;
+	default: r = c; g = 0; b = x; break;
+	}
+	r += m;
+	g += m;
+	b += m;
+
+	float luma = 0.299f * r + 0.587f * g + 0.114f * b;
+	if (luma < 0.42f && luma < 0.99f) {
+		float t = (0.42f - luma) / (1.0f - luma);
+		r = mix(r, 1.0f, t);
+		g = mix(g, 1.0f, t);
+		b = mix(b, 1.0f, t);
+	} else if (luma > 0.84f) {
+		float k = 0.84f / luma;
+		r *= k;
+		g *= k;
+		b *= k;
+	}
+	*out = lv_color_make((uint8_t)(clampf(r) * 255.0f + 0.5f), (uint8_t)(clampf(g) * 255.0f + 0.5f),
+			     (uint8_t)(clampf(b) * 255.0f + 0.5f));
+	return true;
+}
+
 static void *worker(void *arg)
 {
 	struct mpd_connection *c = NULL;
 	char *last_img = NULL;
-	uint8_t *last_buf = NULL;
+	uint8_t *last_buf = NULL, *last_thumb = NULL;
+	lv_color_t last_accent = lv_color_hex(0x009688);
+	bool last_has_accent = false;
 
 	(void)arg;
 	for (;;) {
 		char *uri, *dir, *key, *img;
-		uint8_t *data = NULL, *out = NULL;
+		uint8_t *data = NULL, *out = NULL, *thumb = NULL;
+		lv_color_t accent = lv_color_hex(0x009688);
+		bool has_accent = false;
 		size_t len = 0;
 
 		pthread_mutex_lock(&mu);
@@ -308,21 +463,40 @@ static void *worker(void *arg)
 			out = malloc(SIZE * SIZE * 4);
 			if (out)
 				memcpy(out, last_buf, SIZE * SIZE * 4);
+			if (out && last_thumb) {
+				thumb = malloc(THUMB_PX * THUMB_PX * 4);
+				if (thumb)
+					memcpy(thumb, last_thumb, THUMB_PX * THUMB_PX * 4);
+			}
+			accent = last_accent;
+			has_accent = last_has_accent;
 		} else if (img && (data = read_file(img, &len))) {
 			out = decode(data, len);
 			free(data);
 			if (out) {
+				thumb = make_thumb(out);
+				has_accent = extract_accent(thumb ? thumb : out, thumb ? THUMB_PX : SIZE, thumb ? THUMB_PX : SIZE, &accent);
 				free(last_img);
 				free(last_buf);
+				free(last_thumb);
 				last_img = strdup(img);
 				last_buf = malloc(SIZE * SIZE * 4);
 				if (last_buf)
 					memcpy(last_buf, out, SIZE * SIZE * 4);
+				last_thumb = thumb ? malloc(THUMB_PX * THUMB_PX * 4) : NULL;
+				if (last_thumb)
+					memcpy(last_thumb, thumb, THUMB_PX * THUMB_PX * 4);
+				last_accent = accent;
+				last_has_accent = has_accent;
 			}
 		}
 		if (!out && uri && (data = embedded(&c, uri, &len))) {
 			out = decode(data, len);
 			free(data);
+			if (out) {
+				thumb = make_thumb(out);
+				has_accent = extract_accent(thumb ? thumb : out, thumb ? THUMB_PX : SIZE, thumb ? THUMB_PX : SIZE, &accent);
+			}
 		}
 		free(img);
 		free(uri);
@@ -330,8 +504,12 @@ static void *worker(void *arg)
 		pthread_mutex_lock(&mu);
 		free(done_key);
 		free(done_buf);
+		free(done_thumb);
 		done_key = key;
 		done_buf = out;
+		done_thumb = thumb;
+		done_accent = accent;
+		done_has_accent = has_accent;
 		done = true;
 		pthread_mutex_unlock(&mu);
 		loop_wake();
@@ -349,38 +527,48 @@ static struct entry *lookup(const char *key)
 	return NULL;
 }
 
-static void set_current(const lv_image_dsc_t *d)
+static void set_current(struct entry *e)
 {
-	if (current == d)
+	if (current_entry == e)
 		return;
-	current = d;
+	current_entry = e;
 	app_notify(EV_COVER);
 }
 
-static void insert(const char *key, uint8_t *buf)
+static void insert(const char *key, uint8_t *buf, uint8_t *thumb, lv_color_t accent, bool has_accent)
 {
 	struct entry *victim = NULL;
 
 	for (int i = 0; i < CACHE; i++) {
-		if (&cache[i].dsc == current)
+		if (&cache[i] == current_entry)
 			continue;
 		if (!victim || cache[i].age < victim->age)
 			victim = &cache[i];
 	}
 	free(victim->key);
 	free(victim->buf);
+	free(victim->thumb_buf);
 	victim->key = strdup(key);
 	victim->buf = buf;
+	victim->thumb_buf = thumb;
+	victim->accent = accent;
+	victim->has_accent = has_accent;
 	victim->age = ++age;
 	dsc_init(&victim->dsc, buf, SIZE, SIZE);
+	if (thumb)
+		dsc_init(&victim->thumb_dsc, thumb, THUMB_PX, THUMB_PX);
+	else
+		memset(&victim->thumb_dsc, 0, sizeof(victim->thumb_dsc));
 	if (!strcmp(key, current_key))
-		set_current(&victim->dsc);
+		set_current(victim);
 }
 
 void cover_poll(void)
 {
 	char *key;
-	uint8_t *buf;
+	uint8_t *buf, *thumb;
+	lv_color_t accent;
+	bool has_accent;
 
 	pthread_mutex_lock(&mu);
 	if (!done) {
@@ -389,14 +577,22 @@ void cover_poll(void)
 	}
 	key = done_key;
 	buf = done_buf;
+	thumb = done_thumb;
+	accent = done_accent;
+	has_accent = done_has_accent;
 	done_key = NULL;
 	done_buf = NULL;
+	done_thumb = NULL;
+	done_has_accent = false;
 	done = false;
 	pthread_mutex_unlock(&mu);
-	if (buf)
-		insert(key, buf);
-	else if (key && !strcmp(key, current_key))
-		set_current(NULL);
+	if (buf) {
+		insert(key, buf, thumb, accent, has_accent);
+	} else {
+		free(thumb);
+		if (key && !strcmp(key, current_key))
+			set_current(NULL);
+	}
 	free(key);
 }
 
@@ -411,7 +607,7 @@ void cover_request(const char *uri)
 		return;
 	}
 	if ((e = lookup(uri))) {
-		set_current(&e->dsc);
+		set_current(e);
 		return;
 	}
 	path = mpdc_path_for_uri(uri);
@@ -430,12 +626,27 @@ void cover_request(const char *uri)
 
 const lv_image_dsc_t *cover_current(void)
 {
-	return current;
+	return current_entry ? &current_entry->dsc : NULL;
+}
+
+const lv_image_dsc_t *cover_thumb(void)
+{
+	return current_entry && current_entry->thumb_buf ? &current_entry->thumb_dsc : NULL;
+}
+
+bool cover_accent(lv_color_t *out)
+{
+	if (!current_entry || !current_entry->has_accent)
+		return false;
+	if (out)
+		*out = current_entry->accent;
+	return true;
 }
 
 static uint32_t argb(float a, float r, float g, float b)
 {
-	return (uint32_t)(a * 255) << 24 | (uint32_t)(r * 255) << 16 | (uint32_t)(g * 255) << 8 | (uint32_t)(b * 255);
+	return (uint32_t)(clampf(a) * 255.0f + 0.5f) << 24 | (uint32_t)(clampf(r) * 255.0f + 0.5f) << 16 |
+	       (uint32_t)(clampf(g) * 255.0f + 0.5f) << 8 | (uint32_t)(clampf(b) * 255.0f + 0.5f);
 }
 
 static float clampf(float v)
@@ -462,6 +673,84 @@ const lv_image_dsc_t *cover_placeholder(void)
 			px[y * SIZE + x] = argb(1, mix(0.05f, 0.12f, t), mix(0.22f, 0.10f, t), mix(0.25f, 0.18f, t));
 		}
 	dsc_init(&d, (uint8_t *)px, SIZE, SIZE);
+	return &d;
+}
+
+const lv_image_dsc_t *cover_placeholder_thumb(void)
+{
+	static lv_image_dsc_t d;
+	static uint32_t *px;
+	const float R = THUMB_PX / 2.0f;
+
+	if (px)
+		return &d;
+	px = calloc(THUMB_PX * THUMB_PX, 4);
+	for (int y = 0; y < THUMB_PX; y++) {
+		float dy = y + 0.5f - R;
+		for (int x = 0; x < THUMB_PX; x++) {
+			float dx = x + 0.5f - R;
+			float edge = clampf(R - sqrtf(dx * dx + dy * dy));
+			if (edge <= 0.0f)
+				continue;
+			float t = clampf((x + y) / (2.0f * THUMB_PX));
+			px[y * THUMB_PX + x] = argb(edge, mix(0.05f, 0.12f, t), mix(0.22f, 0.10f, t), mix(0.25f, 0.18f, t));
+		}
+	}
+	dsc_init(&d, (uint8_t *)px, THUMB_PX, THUMB_PX);
+	return &d;
+}
+
+const lv_image_dsc_t *cd_spindle(void)
+{
+	static lv_image_dsc_t d;
+	static uint32_t *px;
+	const int n = CD_SPINDLE_PX;
+	const float R = n / 2.0f;
+
+	if (px)
+		return &d;
+	px = calloc(n * n, 4);
+	for (int y = 0; y < n; y++)
+		for (int x = 0; x < n; x++) {
+			float dx = x + 0.5f - R, dy = y + 0.5f - R, dist = sqrtf(dx * dx + dy * dy);
+			if (dist >= R - 0.5f)
+				continue;
+			if (dist <= 11.2f) {
+				px[y * n + x] = argb(1.0f, 0.0f, 0.0f, 0.0f);
+				continue;
+			}
+			float ang = atan2f(dy, dx);
+			float sheen = (ang > -1.35f && ang < -0.35f) || (ang > 1.80f && ang < 2.75f) ? 0.22f : 0.0f;
+			float a = 0.0f, cr = 0.80f, cg = 0.84f, cb = 0.88f;
+
+			if (dist < 12.6f) {
+				float t = clampf((dist - 11.2f) / 1.4f);
+				a = mix(1.0f, 0.72f, t);
+				cr = mix(0.0f, 0.52f, t);
+				cg = mix(0.0f, 0.55f, t);
+				cb = mix(0.0f, 0.60f, t);
+			} else if (dist < 23.0f) {
+				a = 0.30f + sheen * 0.7f;
+				cr = clampf(0.76f + sheen);
+				cg = clampf(0.80f + sheen);
+				cb = clampf(0.86f + sheen);
+			} else if (dist < 25.4f) {
+				float ridge = 1.0f - fabsf(dist - 24.0f) / 1.4f;
+				a = mix(0.24f, 0.68f, clampf(ridge));
+				cr = 0.86f;
+				cg = 0.88f;
+				cb = 0.92f;
+			} else {
+				float fade = clampf((R - 1.0f - dist) / 7.6f);
+				float ring = clampf(1.0f - fabsf(dist - 30.2f) / 1.1f);
+				a = fade * (0.16f + sheen * 0.4f) + ring * 0.36f;
+				cr = 0.82f;
+				cg = 0.85f;
+				cb = 0.90f;
+			}
+			px[y * n + x] = argb(a, cr, cg, cb);
+		}
+	dsc_init(&d, (uint8_t *)px, n, n);
 	return &d;
 }
 

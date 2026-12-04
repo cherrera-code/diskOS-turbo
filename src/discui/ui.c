@@ -1,6 +1,7 @@
 #include "ui.h"
 
 #include <disc/paths.h>
+#include <disc/settings.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -467,6 +468,30 @@ void ui_restart(void)
 	state_save();
 	unlink(disc_run_path("discui.starts"));
 	exit(0);
+}
+
+bool ui_accent_auto(void)
+{
+	return !strcmp(set_get("ui.accent"), "auto");
+}
+
+void ui_accent_refresh(void)
+{
+	lv_display_t *d;
+	lv_color_t c;
+
+	if (!ui_accent_auto())
+		return;
+	if (!cover_accent(&c))
+		c = accent_color(0);
+	if (lv_color_eq(c, app.accent))
+		return;
+	app.accent = c;
+	if ((d = lv_display_get_default())) {
+		lv_display_set_theme(d, lv_theme_default_init(d, app.accent, lv_palette_main(LV_PALETTE_AMBER), true, app.font.m));
+		lv_obj_set_style_text_color(lv_layer_top(), lv_color_white(), 0);
+		lv_obj_set_style_text_font(lv_layer_top(), app.font.m, 0);
+	}
 }
 
 static struct modal *question(const char *kind, const char *text, void *cb, void *ctx, void (*on_close)(struct modal *m, int result))

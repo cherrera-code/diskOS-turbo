@@ -135,6 +135,17 @@ void mpdc_apply_replaygain(void)
 		mpdc_report("replay_gain_mode");
 }
 
+void mpdc_apply_crossfade(void)
+{
+	struct mpd_connection *c = mpdc();
+	int secs = set_get_int("play.crossfade_s");
+
+	if (secs < 0)
+		secs = 0;
+	if (c && !mpd_run_crossfade(c, (unsigned)secs))
+		mpdc_report("crossfade");
+}
+
 static void schedule_retry(void);
 
 static void resume_policy(void)
@@ -208,6 +219,7 @@ static gboolean try_connect(gpointer data)
 	idle_src = g_unix_fd_add(mpd_connection_get_fd(idle), G_IO_IN | G_IO_HUP | G_IO_ERR, on_idle, NULL);
 	logmsg(LOG_INFO, "mpd connected");
 	resume_policy();
+	mpdc_apply_crossfade();
 	library_on_mpd();
 	volume_output_changed();
 	volume_on_mpd_connect();

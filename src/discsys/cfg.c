@@ -159,6 +159,8 @@ static void apply(const char *key)
 		mpdc_apply_order();
 	else if (!strcmp(key, "play.replaygain"))
 		mpdc_apply_replaygain();
+	else if (!strcmp(key, "play.crossfade_s"))
+		mpdc_apply_crossfade();
 	else if (!strcmp(key, "ui.brightness"))
 		screen_brightness_changed();
 	else if (prefix(key, "power.") || prefix(key, "keys."))
