@@ -1,0 +1,128 @@
+"""Unit tests for audio ingest pipeline (rsgain wrapper, circular covers, SFTP/USB upload)."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+from PIL import Image
+
+from disc_companion.ingest import (
+    ingest_directory,
+    make_circular_cover,
+    make_square_cover,
+    run_replaygain,
+)
+from disc_companion.models import DeviceTarget
+
+
+def _make_sample_album(root: Path) -> Path:
+    album = root / "TestAlbum"
+    album.mkdir(parents=True)
+    (album / "01 Track.flac").write_bytes(b"fLaC-mock-audio-samples")
+    (album / "02 Track.mp3").write_bytes(b"ID3-mock-audio-samples")
+    (album / "notes.txt").write_text("ignore me", encoding="utf-8")
+    img = Image.new("RGB", (500, 300), (40, 120, 200))
+    img.save(album / "cover.jpg", format="JPEG")
+    return album
+
+
+def test_rsgain_missing_gives_clear_hint(tmp_path: Path):
+    album = _make_sample_album(tmp_path)
+    applied, reason = run_replaygain(album, dry_run=False, which_fn=lambda _n: None)
+    assert applied is False
+    assert reason is not None and "paru -S rsgain" in reason
+
+
+def test_rsgain_invocation_does_not_modify_audio_samples(tmp_path: Path):
+    album = _make_sample_album(tmp_path)
+    before = (album / "01 Track.flac").read_bytes()
+    seen_cmds: list[list[str]] = []
+
+    def fake_run(cmd, **_kwargs):
+        seen_cmds.append(list(cmd))
+        return subprocess.CompletedProcess(cmd, 0, stdout="ok", stderr="")
+
+    applied, reason = run_replaygain(
+        album,
+        dry_run=False,
+        runner=fake_run,
+        which_fn=lambda name: "/usr/bin/rsgain" if name == "rsgain" else None,
+    )
+    assert applied is True
+    assert reason is None
+    assert seen_cmds == [["/usr/bin/rsgain", "easy", str(album)]]
+    assert (album / "01 Track.flac").read_bytes() == before
+
+
+def test_cover_square_and_circular_mask(tmp_path: Path):
+    album = _make_sample_album(tmp_path)
+    sq_out = make_square_cover(album / "cover.jpg", tmp_path / "out" / "sq.jpg", size=360)
+    ci_out = make_circular_cover(album / "cover.jpg", tmp_path / "out" / "ci.png", size=172)
+
+    with Image.open(sq_out) as sq:
+        assert sq.size == (360, 360)
+        assert sq.mode == "RGB"
+    with Image.open(ci_out) as ci:
+        assert ci.size == (172, 172)
+        assert ci.mode == "RGBA"
+        # Corner pixel outside circle must be transparent; center pixel opaque
+        assert ci.getpixel((0, 0))[3] == 0
+        assert ci.getpixel((86, 86))[3] == 255
+
+
+def test_ingest_sftp_and_usb_mocked(tmp_path: Path):
+    album = _make_sample_album(tmp_path)
+    cmds: list[list[str]] = []
+    updates: list[str | None] = []
+
+    def fake_run(cmd, **_kwargs):
+        cmds.append(list(cmd))
+        return subprocess.CompletedProcess(cmd, 0, stdout="ok", stderr="")
+
+    class FakeMpdCtx:
+        def __init__(self, _t: DeviceTarget) -> None:
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_a):
+            return None
+
+        def trigger_update(self, path: str | None = None) -> str:
+            updates.append(path)
+            return "42"
+
+    res_sftp = ingest_directory(
+        album,
+        target=DeviceTarget(host="10.0.0.41"),
+        transport="sftp",
+        do_prepare_covers=True,
+        cover_out_dir=tmp_path / "thumbs",
+        remote_subdir="Albums",
+        runner=fake_run,
+        which_fn=lambda name: f"/usr/bin/{name}" if name in ("rsgain", "rsync") else None,
+        mpd_factory=FakeMpdCtx,  # type: ignore[arg-type]
+    )
+    assert res_sftp.replaygain_applied is True
+    assert len(res_sftp.covers_prepared) == 2
+    assert res_sftp.uploaded_files == ["01 Track.flac", "02 Track.mp3"]
+    assert res_sftp.mpd_update_job == "42"
+    assert updates == ["Albums/TestAlbum"]
+    assert any(c[0] == "/usr/bin/rsync" for c in cmds)
+
+    fake_disc_sh = tmp_path / "disc-sh"
+    fake_disc_sh.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    cmds.clear()
+    res_usb = ingest_directory(
+        album,
+        transport="usb",
+        skip_replaygain=True,
+        disc_sh_path=fake_disc_sh,
+        runner=fake_run,
+        mpd_factory=FakeMpdCtx,  # type: ignore[arg-type]
+    )
+    assert res_usb.transport == "usb"
+    assert res_usb.replaygain_applied is False
+    assert sum(1 for c in cmds if "--push" in c) == 2

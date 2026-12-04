@@ -1,0 +1,211 @@
+"""Command-line interface for diskOS-turbo PC Companion."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import tempfile
+from collections.abc import Sequence
+from pathlib import Path
+
+from .ingest import ingest_directory
+from .mixes import (
+    generate_mixes,
+    load_favorites_txt,
+    load_history_tsv,
+    pull_device_data,
+    push_playlists,
+    write_playlists,
+)
+from .models import AffinityWeights, DeviceTarget, MixConfig
+from .mpd_client import DiscMpdClient
+from .takeout import compute_affinity, iter_takeout_plays, match_catalog_affinity
+from .web import create_server
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="disc-companion", description="diskOS-turbo PC Companion CLI")
+    p.add_argument("--host", default="snowsky-disk-fa08.local", help="DISC hostname or IP")
+    p.add_argument("--port", type=int, default=6600, help="MPD port (default 6600)")
+    p.add_argument("--password", default=None, help="Optional MPD password")
+    p.add_argument("--ssh-user", default="root", help="SSH user (default root)")
+
+    sub = p.add_subparsers(dest="command", required=True)
+
+    sp_status = sub.add_parser("status", help="Show live MPD playback status")
+    sp_status.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output")
+
+    sp_ctrl = sub.add_parser("control", help="Control MPD playback/queue")
+    sp_ctrl.add_argument(
+        "action",
+        choices=["play", "pause", "toggle", "stop", "next", "prev", "volume", "seek", "repeat", "random", "single", "crossfade", "clear", "update"],
+    )
+    sp_ctrl.add_argument("value", nargs="?", default=None, help="Optional value for action")
+    sp_ctrl.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output")
+
+    sp_ing = sub.add_parser("ingest", help="Tag with ReplayGain 2.0, prep covers, upload, and update MPD")
+    sp_ing.add_argument("source_dir", type=Path, help="Local directory of audio files")
+    sp_ing.add_argument("--transport", choices=["sftp", "usb", "dry-run"], default="dry-run")
+    sp_ing.add_argument("--skip-replaygain", action="store_true", help="Skip rsgain tagging")
+    sp_ing.add_argument("--prepare-covers", action="store_true", help="Generate 360x360 and 172x172 circular covers")
+    sp_ing.add_argument("--cover-out-dir", type=Path, default=None, help="Output directory for prepared covers")
+    sp_ing.add_argument("--remote-subdir", default="", help="Optional subdirectory under /media/sd")
+    sp_ing.add_argument("--no-update", action="store_true", help="Skip triggering MPD database update")
+
+    sp_mix = sub.add_parser("mixes", help="Synthesize deterministic .m3u mixes from DISC history & favorites")
+    sp_mix.add_argument("--history", type=Path, default=None, help="Local path to history.tsv")
+    sp_mix.add_argument("--favorites", type=Path, default=None, help="Local path to favorites.txt")
+    sp_mix.add_argument("--pull", action="store_true", help="Pull history.tsv & favorites.txt from DISC via SCP")
+    sp_mix.add_argument("--push", action="store_true", help="Push generated .m3u playlists to DISC via SCP")
+    sp_mix.add_argument("--out-dir", type=Path, default=None, help="Write .m3u files to this local directory")
+    sp_mix.add_argument("--takeout", type=Path, default=None, help="Optional Takeout zip/html/json for cold-start affinity")
+    sp_mix.add_argument("--no-mpd", action="store_true", help="Skip fetching live MPD catalog")
+    sp_mix.add_argument("--seed", type=int, default=42, help="Deterministic RNG seed")
+    sp_mix.add_argument("--dry-run", action="store_true", help="Print mix summary without writing/pushing")
+
+    sp_to = sub.add_parser("seed-takeout", help="Parse Google Takeout YouTube Music history for cold-start affinity")
+    sp_to.add_argument("takeout_path", type=Path, help="Path to Takeout .zip, watch-history.html, or .json")
+    sp_to.add_argument("--top", type=int, default=15, help="Show top N artists (default 15)")
+    sp_to.add_argument("--out-json", type=Path, default=None, help="Write AffinityWeights JSON to file")
+    sp_to.add_argument("--mpd-catalog", action="store_true", help="Also match affinity against live DISC MPD catalog")
+    sp_to.add_argument("--out-dir", type=Path, default=None, help="Write cold-start .m3u mixes when --mpd-catalog is set")
+    sp_to.add_argument("--dry-run", action="store_true", help="Preview summary without writing files")
+
+    sp_srv = sub.add_parser("serve", help="Run lightweight local web dashboard")
+    sp_srv.add_argument("--bind", default="127.0.0.1", help="Bind address (default 127.0.0.1)")
+    sp_srv.add_argument("--http-port", type=int, default=8765, help="HTTP port (default 8765)")
+
+    return p
+
+
+def _target_from_args(args: argparse.Namespace) -> DeviceTarget:
+    return DeviceTarget(
+        host=args.host,
+        mpd_port=args.port,
+        mpd_password=args.password,
+        ssh_user=args.ssh_user,
+    )
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    target = _target_from_args(args)
+
+    if args.command == "status":
+        with DiscMpdClient(target) as mpd:
+            st = mpd.get_status()
+        if args.as_json:
+            print(st.model_dump_json(indent=2))
+        else:
+            track = f"{st.song_artist} — {st.song_title}".strip(" —") or st.song_uri or "(none)"
+            print(f"Host:   {target.host}:{target.mpd_port}")
+            print(f"State:  {st.state} | Volume: {st.volume}% | Crossfade: {st.crossfade}s | Queue: {st.queue_length}")
+            print(f"Track:  {track}")
+        return 0
+
+    if args.command == "control":
+        with DiscMpdClient(target) as mpd:
+            st = mpd.control(args.action, args.value)
+        if args.as_json:
+            print(st.model_dump_json(indent=2))
+        else:
+            print(f"OK: state={st.state} volume={st.volume}% crossfade={st.crossfade}s")
+        return 0
+
+    if args.command == "ingest":
+        res = ingest_directory(
+            args.source_dir,
+            target=target,
+            transport=args.transport,
+            skip_replaygain=args.skip_replaygain,
+            do_prepare_covers=args.prepare_covers,
+            cover_out_dir=args.cover_out_dir,
+            remote_subdir=args.remote_subdir,
+            trigger_mpd_update=not args.no_update,
+        )
+        print(res.model_dump_json(indent=2))
+        return 0
+
+    if args.command == "mixes":
+        hist_path: Path | None = args.history
+        fav_path: Path | None = args.favorites
+        tmp_dir_ctx = tempfile.TemporaryDirectory() if args.pull or (args.push and args.out_dir is None) else None
+        try:
+            tmp_path = Path(tmp_dir_ctx.name) if tmp_dir_ctx else None
+            if args.pull and tmp_path is not None:
+                pulled_h, pulled_f = pull_device_data(target, tmp_path / "pulled")
+                hist_path = hist_path or pulled_h
+                fav_path = fav_path or pulled_f
+
+            history = load_history_tsv(hist_path) if hist_path else []
+            favorites = load_favorites_txt(fav_path) if fav_path else []
+            catalog = []
+            if not args.no_mpd:
+                with DiscMpdClient(target) as mpd:
+                    catalog = mpd.list_catalog()
+            affinity: AffinityWeights | None = None
+            if args.takeout:
+                affinity = compute_affinity(iter_takeout_plays(args.takeout))
+
+            playlists = generate_mixes(
+                catalog=catalog,
+                history=history,
+                favorites=favorites,
+                config=MixConfig(seed=args.seed),
+                affinity=affinity,
+            )
+            summary = {pl.name: {"filename": pl.filename, "tracks": len(pl.uris)} for pl in playlists}
+            if not args.dry_run:
+                if args.out_dir is not None:
+                    write_playlists(playlists, args.out_dir)
+                if args.push:
+                    push_dir = args.out_dir or (tmp_path / "out" if tmp_path else Path.cwd())
+                    push_playlists(playlists, target, push_dir)
+            print(json.dumps({"dry_run": args.dry_run, "playlists": summary}, indent=2))
+        finally:
+            if tmp_dir_ctx is not None:
+                tmp_dir_ctx.cleanup()
+        return 0
+
+    if args.command == "seed-takeout":
+        affinity = compute_affinity(iter_takeout_plays(args.takeout_path))
+        top_artists = list(affinity.artist_weights.items())[: args.top]
+        payload: dict[str, object] = {
+            "total_plays": affinity.total_plays,
+            "unique_artists": affinity.unique_artists,
+            "unique_tracks": affinity.unique_tracks,
+            "top_artists": [{"artist": a, "weight": w} for a, w in top_artists],
+        }
+        if args.mpd_catalog:
+            with DiscMpdClient(target) as mpd:
+                catalog = mpd.list_catalog()
+            matches = match_catalog_affinity(catalog, affinity)
+            payload["catalog_matches"] = len(matches)
+            payload["top_matches"] = [{"uri": t.uri, "score": s} for t, s in matches[: args.top]]
+            if args.out_dir and not args.dry_run:
+                pls = generate_mixes(catalog=catalog, history=[], favorites=[], affinity=affinity)
+                write_playlists(pls, args.out_dir)
+        if args.out_json and not args.dry_run:
+            args.out_json.parent.mkdir(parents=True, exist_ok=True)
+            args.out_json.write_text(affinity.model_dump_json(indent=2), encoding="utf-8")
+        print(json.dumps(payload, indent=2))
+        return 0
+
+    if args.command == "serve":
+        srv = create_server(target, bind=args.bind, port=args.http_port)
+        print(f"Serving diskOS-turbo companion at http://{args.bind}:{args.http_port} (target {target.host}:{target.mpd_port})")
+        try:
+            srv.serve_forever()
+        except KeyboardInterrupt:
+            pass
+        finally:
+            srv.server_close()
+        return 0
+
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
