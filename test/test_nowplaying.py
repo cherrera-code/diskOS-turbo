@@ -11,7 +11,7 @@ pytestmark = pytest.mark.ui
 
 DAWN = "Alpha Band/First Light/01 Dawn.flac"
 LONG = "Long/Long Song.flac"
-MENU = ["Play order", "Queue", "Add to playlist…", "Go to folder", "Lyrics", "Song info", "Cover style", "Sleep timer"]
+MENU = ["Play order", "Queue", "Start radio", "Add to playlist…", "Go to folder", "Lyrics", "Song info", "Cover style", "Sleep timer"]
 ORDERS = {"Sequential": ("1", "0", "0"), "Shuffle": ("1", "1", "0"), "Sequential, no loop": ("0", "0", "0"),
           "Repeat one": ("1", "0", "1"), "Single track": ("0", "0", "1")}
 
@@ -154,6 +154,16 @@ def test_menu_queue_opens_queue(ui, mpd):
     now_playing(ui, mpd, LONG)
     menu(ui, "Queue")
     assert ui.state()["nav"] == "home>nowplaying>queue"
+
+
+def test_menu_start_radio_appends_tracks(ui, mpd):
+    now_playing(ui, mpd, DAWN)
+    assert len(mpd.queue()) == 1
+    menu(ui, "Start radio")
+    mpd.wait(lambda s: int(s.get("playlistlength", 0)) > 1, what="radio tracks appended")
+    files = [r["file"] for r in mpd.queue()]
+    assert files[0] == DAWN
+    assert len(files) == len(set(files))
 
 
 def test_menu_add_to_playlist(ui, mpd):

@@ -301,6 +301,7 @@ void power_off(bool reboot)
 	kv_raw(&b, "!shutdown");
 	kv_int(&b, "reboot", reboot);
 	ev_kv(&b);
+	mpdc_bookmark_flush();
 	if ((c = mpdc()) && sys.play == PS_PLAY)
 		mpd_run_pause(c, true);
 	cfg_flush();

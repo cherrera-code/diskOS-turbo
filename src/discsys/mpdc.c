@@ -3,8 +3,10 @@
 #include <disc/conn.h>
 #include <disc/history.h>
 #include <disc/paths.h>
+#include <disc/radio.h>
 #include <disc/settings.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <unistd.h>
 #include <glib-unix.h>
 #include <mpd/client.h>
@@ -15,12 +17,14 @@
 #define CONNECT_MS 200
 #define IDLE_MASK (MPD_IDLE_PLAYER | MPD_IDLE_MIXER | MPD_IDLE_OUTPUT | MPD_IDLE_OPTIONS | MPD_IDLE_QUEUE)
 #define HIST_MIN_PLAY_MS 30000U
+#define BOOKMARK_SAVE_S 15U
 
 struct tracked_song {
 	bool active;
 	int id;
 	char uri[512];
 	char artist[256];
+	char albumartist[256];
 	char album[256];
 	char title[256];
 	char genre[128];
@@ -29,12 +33,16 @@ struct tracked_song {
 	unsigned played_ms;
 	unsigned last_elapsed_ms;
 	gint64 play_since;
+	gint64 sync_ts;
+	bool had_next;
 	bool recorded;
 };
 
 static struct mpd_connection *cmd, *idle;
-static guint idle_src, retry_src, track_src;
+static guint idle_src, retry_src, track_src, bm_src;
 static struct tracked_song cur_song = { .id = -1 };
+
+static int radio_append(struct mpd_connection *c, const struct radio_seed *seed, bool start_play, bool toast, char *err, size_t errlen);
 
 static struct mpd_connection *connect_mpd(unsigned timeout_ms)
 {
@@ -114,6 +122,105 @@ static void track_stop_timer(void)
 	}
 }
 
+static void bm_stop_timer(void)
+{
+	if (bm_src) {
+		g_source_remove(bm_src);
+		bm_src = 0;
+	}
+}
+
+static unsigned bookmark_min_ms(void)
+{
+	int mins = set_get_int("play.bookmark_min");
+	unsigned unit = 60000U;
+
+	if (mins <= 0)
+		return 0;
+	if (sys.fake_hw) {
+		const char *e = getenv("DISC_BOOKMARK_MIN_MS");
+		if (e && atoi(e) > 0)
+			unit = (unsigned)atoi(e);
+	}
+	return (unsigned)mins * unit;
+}
+
+static unsigned track_est_elapsed_ms(gint64 now)
+{
+	if (!cur_song.active)
+		return 0;
+	unsigned pos = cur_song.last_elapsed_ms;
+	if (cur_song.play_since > 0 && cur_song.sync_ts > 0 && now > cur_song.sync_ts) {
+		gint64 d = now - cur_song.sync_ts;
+		if (d > 0)
+			pos += (unsigned)d;
+	}
+	if (cur_song.dur_ms > 0 && pos > cur_song.dur_ms)
+		pos = cur_song.dur_ms;
+	return pos;
+}
+
+static void bookmark_save_cur(gint64 now, bool finished)
+{
+	unsigned min_ms = bookmark_min_ms();
+
+	if (!cur_song.active || !cur_song.uri[0] || !min_ms || cur_song.dur_ms < min_ms)
+		return;
+	unsigned pos = finished ? cur_song.dur_ms : track_est_elapsed_ms(now);
+	if (finished || (cur_song.dur_ms > 15000U && pos >= cur_song.dur_ms - 15000U)) {
+		bookmark_clear(cur_song.uri);
+	} else if (pos >= 10000U) {
+		bookmark_set(cur_song.uri, pos, cur_song.dur_ms);
+	}
+}
+
+static gboolean bm_tick(gpointer data)
+{
+	(void)data;
+	if (!cur_song.active || sys.play != PS_PLAY) {
+		bm_src = 0;
+		return G_SOURCE_REMOVE;
+	}
+	struct mpd_connection *c = mpdc();
+	struct mpd_status *s = c ? mpd_run_status(c) : NULL;
+	gint64 now = now_ms();
+	if (s) {
+		if (mpd_status_get_song_id(s) == cur_song.id) {
+			cur_song.last_elapsed_ms = mpd_status_get_elapsed_ms(s);
+			cur_song.sync_ts = now;
+		}
+		mpd_status_free(s);
+	}
+	bookmark_save_cur(now, false);
+	return G_SOURCE_CONTINUE;
+}
+
+static void bm_schedule(void)
+{
+	unsigned min_ms = bookmark_min_ms();
+
+	if (!cur_song.active || sys.play != PS_PLAY || !min_ms || cur_song.dur_ms < min_ms || bm_src)
+		return;
+	bm_src = g_timeout_add_seconds(BOOKMARK_SAVE_S, bm_tick, NULL);
+}
+
+void mpdc_bookmark_flush(void)
+{
+	if (!cur_song.active)
+		return;
+	struct mpd_connection *c = mpdc();
+	struct mpd_status *s = c ? mpd_run_status(c) : NULL;
+	gint64 now = now_ms();
+	if (s) {
+		if (mpd_status_get_song_id(s) == cur_song.id) {
+			cur_song.last_elapsed_ms = mpd_status_get_elapsed_ms(s);
+			cur_song.sync_ts = now;
+		}
+		mpd_status_free(s);
+	}
+	bookmark_save_cur(now, false);
+}
+
 static void track_accrue(gint64 now)
 {
 	if (cur_song.active && cur_song.play_since > 0) {
@@ -173,11 +280,12 @@ static void track_schedule(void)
 static void track_reset(void)
 {
 	track_stop_timer();
+	bm_stop_timer();
 	memset(&cur_song, 0, sizeof(cur_song));
 	cur_song.id = -1;
 }
 
-static void track_load(struct mpd_connection *c, int song_id, unsigned elapsed_ms, unsigned total_ms)
+static void track_load(struct mpd_connection *c, int song_id, unsigned elapsed_ms, unsigned total_ms, gint64 now)
 {
 	struct mpd_song *s = mpd_run_current_song(c);
 
@@ -195,8 +303,9 @@ static void track_load(struct mpd_connection *c, int song_id, unsigned elapsed_m
 	cur_song.id = song_id;
 	snprintf(cur_song.uri, sizeof(cur_song.uri), "%s", uri);
 	copy_tag(cur_song.artist, sizeof(cur_song.artist), s, MPD_TAG_ARTIST);
+	copy_tag(cur_song.albumartist, sizeof(cur_song.albumartist), s, MPD_TAG_ALBUM_ARTIST);
 	if (!cur_song.artist[0])
-		copy_tag(cur_song.artist, sizeof(cur_song.artist), s, MPD_TAG_ALBUM_ARTIST);
+		snprintf(cur_song.artist, sizeof(cur_song.artist), "%s", cur_song.albumartist);
 	copy_tag(cur_song.album, sizeof(cur_song.album), s, MPD_TAG_ALBUM);
 	copy_tag(cur_song.title, sizeof(cur_song.title), s, MPD_TAG_TITLE);
 	copy_tag(cur_song.genre, sizeof(cur_song.genre), s, MPD_TAG_GENRE);
@@ -207,10 +316,42 @@ static void track_load(struct mpd_connection *c, int song_id, unsigned elapsed_m
 	if (!cur_song.dur_ms)
 		cur_song.dur_ms = total_ms;
 	cur_song.last_elapsed_ms = elapsed_ms;
+	cur_song.sync_ts = now;
 	mpd_song_free(s);
+
+	unsigned min_ms = bookmark_min_ms(), saved_ms = 0;
+	if (sys.play == PS_PLAY && min_ms && cur_song.dur_ms >= min_ms && elapsed_ms < 5000U &&
+	    bookmark_get(cur_song.uri, &saved_ms) == 0 && saved_ms >= 10000U &&
+	    cur_song.dur_ms > 15000U && saved_ms < cur_song.dur_ms - 15000U) {
+		if (mpd_run_seek_current(c, (float)saved_ms / 1000.0f, false)) {
+			char msg[48];
+			unsigned sec = saved_ms / 1000U;
+			if (sec >= 3600U)
+				snprintf(msg, sizeof(msg), "Resumed at %u:%02u:%02u", sec / 3600U, (sec % 3600U) / 60U, sec % 60U);
+			else
+				snprintf(msg, sizeof(msg), "Resumed at %u:%02u", sec / 60U, sec % 60U);
+			ev_toast(msg);
+			cur_song.last_elapsed_ms = saved_ms;
+			cur_song.sync_ts = now;
+		} else {
+			mpdc_report("bookmark seek");
+		}
+	}
 }
 
-static void track_update(struct mpd_connection *c, int song_id, unsigned elapsed_ms, unsigned total_ms)
+static unsigned end_tol_ms(unsigned dur_ms)
+{
+	unsigned tol = dur_ms / 10U;
+
+	if (tol < 500U)
+		tol = 500U;
+	if (tol > 2500U)
+		tol = 2500U;
+	return tol;
+}
+
+static void track_update(struct mpd_connection *c, enum play_state prev, int song_id, int next_song_id, unsigned qlen,
+			 unsigned elapsed_ms, unsigned total_ms, bool repeat, bool single, bool err)
 {
 	gint64 now = now_ms();
 
@@ -218,25 +359,57 @@ static void track_update(struct mpd_connection *c, int song_id, unsigned elapsed
 	bool restarted = cur_song.active && cur_song.recorded && song_id == cur_song.id &&
 			 cur_song.last_elapsed_ms > 5000 && elapsed_ms < 2000;
 	if (sys.play == PS_STOP || song_id < 0) {
+		unsigned est = track_est_elapsed_ms(now);
+		unsigned tol = end_tol_ms(cur_song.dur_ms);
+		bool natural_end = prev == PS_PLAY && sys.play == PS_STOP && !err && song_id < 0 &&
+				   cur_song.active && !cur_song.had_next &&
+				   (cur_song.dur_ms == 0 || est + tol >= cur_song.dur_ms);
+		bool trigger_radio = natural_end && !repeat && !single && qlen > 0 && set_get_bool("play.autoplay_radio");
+		struct tracked_song seed_copy = cur_song;
+
 		track_maybe_record();
+		bookmark_save_cur(now, natural_end);
 		track_reset();
+		if (trigger_radio) {
+			struct radio_seed seed = {
+				.uri = seed_copy.uri,
+				.artist = seed_copy.artist,
+				.albumartist = seed_copy.albumartist,
+				.genre = seed_copy.genre,
+				.date = seed_copy.date,
+			};
+			radio_append(c, &seed, true, false, NULL, 0);
+		}
 		return;
 	}
 	if (!cur_song.active || cur_song.id != song_id || restarted) {
-		track_maybe_record();
-		track_load(c, song_id, elapsed_ms, total_ms);
+		if (cur_song.active) {
+			unsigned est = track_est_elapsed_ms(now);
+			unsigned tol = end_tol_ms(cur_song.dur_ms);
+			bool finished = !restarted && cur_song.dur_ms > 0 && est + tol >= cur_song.dur_ms;
+			track_maybe_record();
+			bookmark_save_cur(now, finished);
+		}
+		track_load(c, song_id, elapsed_ms, total_ms, now);
+	} else {
+		cur_song.last_elapsed_ms = elapsed_ms;
+		cur_song.sync_ts = now;
+		if (prev == PS_PLAY && sys.play == PS_PAUSE)
+			bookmark_save_cur(now, false);
 	}
 	if (!cur_song.active)
 		return;
-	cur_song.last_elapsed_ms = elapsed_ms;
+	cur_song.had_next = next_song_id >= 0;
 	if (sys.play == PS_PLAY) {
 		if (!cur_song.play_since)
 			cur_song.play_since = now;
 		track_maybe_record();
 		track_schedule();
+		bm_schedule();
 	} else {
 		cur_song.play_since = 0;
 		track_stop_timer();
+		bm_stop_timer();
 		track_maybe_record();
 	}
 }
@@ -266,11 +439,15 @@ void mpdc_refresh(void)
 	}
 	int vol = mpd_status_get_volume(s);
 	int song_id = mpd_status_get_song_id(s);
+	int next_song_id = mpd_status_get_next_song_id(s);
+	unsigned qlen = mpd_status_get_queue_length(s);
 	unsigned elapsed_ms = mpd_status_get_elapsed_ms(s);
 	unsigned total_ms = mpd_status_get_total_time(s) * 1000U;
+	bool repeat = mpd_status_get_repeat(s);
+	bool single = mpd_status_get_single(s);
 	bool err = mpd_status_get_error(s) != NULL;
 	mpd_status_free(s);
-	track_update(c, song_id, elapsed_ms, total_ms);
+	track_update(c, prev, song_id, next_song_id, qlen, elapsed_ms, total_ms, repeat, single, err);
 	if (vol >= 0 && vol != sys.volume && sys.outputs_enabled == 1)
 		volume_on_mixer(vol);
 	if (prev != sys.play) {
@@ -284,7 +461,8 @@ void mpdc_apply_order(void)
 {
 	const char *o = set_get("play.order");
 	struct mpd_connection *c = mpdc();
-	bool repeat = !strcmp(o, "seq") || !strcmp(o, "random") || !strcmp(o, "single");
+	bool autoplay = set_get_bool("play.autoplay_radio");
+	bool repeat = (!strcmp(o, "seq") && !autoplay) || !strcmp(o, "random") || !strcmp(o, "single");
 	bool random = !strcmp(o, "random");
 	bool single = !strcmp(o, "single") || !strcmp(o, "once");
 
@@ -365,9 +543,158 @@ int mpdc_toggle_favorite(const char *uri, char *resolved, size_t rlen, bool toas
 	return r;
 }
 
-void mpdc_start_radio(void)
+static int collect_queue_uris(struct mpd_connection *c, char ***out)
 {
-	ev_toast("Start radio");
+	char **v = NULL;
+	int n = 0, cap = 0;
+	struct mpd_song *s;
+
+	*out = NULL;
+	if (!mpd_send_list_queue_meta(c)) {
+		mpdc_report("playlistinfo");
+		return -1;
+	}
+	while ((s = mpd_recv_song(c))) {
+		const char *u = mpd_song_get_uri(s);
+		if (u && u[0]) {
+			if (n == cap) {
+				int ncap = cap ? cap * 2 : 32;
+				char **nv = realloc(v, (size_t)ncap * sizeof(*nv));
+				if (!nv) {
+					mpd_song_free(s);
+					break;
+				}
+				v = nv;
+				cap = ncap;
+			}
+			v[n] = strdup(u);
+			if (v[n])
+				n++;
+		}
+		mpd_song_free(s);
+	}
+	if (!mpd_response_finish(c))
+		mpdc_report("playlistinfo");
+	*out = v;
+	return n;
+}
+
+static int radio_append(struct mpd_connection *c, const struct radio_seed *seed, bool start_play, bool toast, char *err, size_t errlen)
+{
+	char **excl = NULL;
+	int n_excl = collect_queue_uris(c, &excl);
+	if (n_excl < 0)
+		n_excl = 0;
+
+	struct radio_opts opts = {
+		.limit = RADIO_DEFAULT_LIMIT,
+		.anti_repeat_recent = RADIO_DEFAULT_RECENT,
+		.exclude_uris = (const char *const *)excl,
+		.n_exclude = n_excl,
+	};
+	struct radio_list picks = { 0 };
+	int r = radio_pick(NULL, seed, &opts, &picks);
+	if (r == 0) {
+		opts.anti_repeat_recent = 0;
+		r = radio_pick(NULL, seed, &opts, &picks);
+	}
+	for (int i = 0; i < n_excl; i++)
+		free(excl[i]);
+	free(excl);
+
+	if (r < 0) {
+		if (err && errlen)
+			snprintf(err, errlen, "music database not ready");
+		if (toast)
+			ev_toast("Music database not ready");
+		return -1;
+	}
+	if (picks.n <= 0) {
+		radio_list_free(&picks);
+		if (err && errlen)
+			snprintf(err, errlen, "no radio tracks available");
+		if (toast)
+			ev_toast("No radio tracks available");
+		return 0;
+	}
+
+	mpd_command_list_begin(c, false);
+	for (int i = 0; i < picks.n; i++)
+		mpd_send_add(c, picks.v[i]);
+	mpd_command_list_end(c);
+	if (!mpd_response_finish(c)) {
+		mpdc_report("radio add");
+		radio_list_free(&picks);
+		if (err && errlen)
+			snprintf(err, errlen, "failed to queue radio tracks");
+		if (toast)
+			ev_toast("Radio failed");
+		return -1;
+	}
+	int added = picks.n;
+	radio_list_free(&picks);
+	if (start_play || sys.play == PS_STOP) {
+		if (!mpd_run_play_pos(c, (unsigned)n_excl))
+			mpdc_report("radio play");
+	}
+	if (toast) {
+		char msg[48];
+		snprintf(msg, sizeof(msg), "Radio: added %d track%s", added, added == 1 ? "" : "s");
+		ev_toast(msg);
+	}
+	return added;
+}
+
+int mpdc_start_radio(const char *seed_uri, bool toast, char *err, size_t errlen)
+{
+	struct mpd_connection *c = mpdc();
+	char uri[512] = "", artist[256] = "", albumartist[256] = "", genre[128] = "", date[64] = "";
+
+	if (!c) {
+		if (err && errlen)
+			snprintf(err, errlen, "music service not connected");
+		if (toast)
+			ev_toast("Music service not connected");
+		return -1;
+	}
+	struct mpd_song *s = NULL;
+	if (seed_uri && seed_uri[0]) {
+		snprintf(uri, sizeof(uri), "%s", seed_uri);
+		if (mpd_send_list_meta(c, seed_uri)) {
+			s = mpd_recv_song(c);
+			mpd_response_finish(c);
+		} else {
+			mpd_connection_clear_error(c);
+		}
+	} else {
+		s = mpd_run_current_song(c);
+		if (!s)
+			mpd_connection_clear_error(c);
+	}
+	if (s) {
+		const char *u = mpd_song_get_uri(s);
+		if (u && u[0])
+			snprintf(uri, sizeof(uri), "%s", u);
+		copy_tag(artist, sizeof(artist), s, MPD_TAG_ARTIST);
+		copy_tag(albumartist, sizeof(albumartist), s, MPD_TAG_ALBUM_ARTIST);
+		copy_tag(genre, sizeof(genre), s, MPD_TAG_GENRE);
+		copy_tag(date, sizeof(date), s, MPD_TAG_DATE);
+		mpd_song_free(s);
+	} else if (!uri[0] && cur_song.active && cur_song.uri[0]) {
+		snprintf(uri, sizeof(uri), "%s", cur_song.uri);
+		snprintf(artist, sizeof(artist), "%s", cur_song.artist);
+		snprintf(albumartist, sizeof(albumartist), "%s", cur_song.albumartist);
+		snprintf(genre, sizeof(genre), "%s", cur_song.genre);
+		snprintf(date, sizeof(date), "%s", cur_song.date);
+	}
+	struct radio_seed seed = {
+		.uri = uri[0] ? uri : NULL,
+		.artist = artist[0] ? artist : NULL,
+		.albumartist = albumartist[0] ? albumartist : NULL,
+		.genre = genre[0] ? genre : NULL,
+		.date = date[0] ? date : NULL,
+	};
+	return radio_append(c, &seed, sys.play == PS_STOP, toast, err, errlen);
 }
 
 static void schedule_retry(void);
@@ -414,7 +741,7 @@ static gboolean on_idle(gint fd, GIOCondition cond, gpointer data)
 		volume_output_changed();
 		output_update();
 	}
-	if (ev & (MPD_IDLE_PLAYER | MPD_IDLE_MIXER | MPD_IDLE_OPTIONS))
+	if (ev & (MPD_IDLE_PLAYER | MPD_IDLE_MIXER | MPD_IDLE_OPTIONS | MPD_IDLE_QUEUE))
 		mpdc_refresh();
 	if (!mpd_send_idle_mask(idle, IDLE_MASK))
 		goto lost;
@@ -423,6 +750,7 @@ lost:
 	logmsg(LOG_WARNING, "mpd idle connection lost");
 	track_accrue(now_ms());
 	track_maybe_record();
+	bookmark_save_cur(now_ms(), false);
 	track_reset();
 	idle_src = 0;
 	idle_close();
@@ -447,6 +775,8 @@ static gboolean try_connect(gpointer data)
 	logmsg(LOG_INFO, "mpd connected");
 	resume_policy();
 	mpdc_apply_crossfade();
+	if (set_get_bool("play.autoplay_radio"))
+		mpdc_apply_order();
 	library_on_mpd();
 	volume_output_changed();
 	volume_on_mpd_connect();

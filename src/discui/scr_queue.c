@@ -2,6 +2,7 @@
 #include "mpdc.h"
 #include "ui.h"
 
+#include <disc/kv.h>
 #include <disc/settings.h>
 
 #include <stdio.h>
@@ -88,7 +89,7 @@ static void click(void *ctx, int row)
 		mpdc_play_pos(idx);
 }
 
-enum { Q_PLAY, Q_NEXT, Q_UP, Q_DOWN, Q_REMOVE, Q_FOLDER, Q_INFO };
+enum { Q_PLAY, Q_NEXT, Q_RADIO, Q_UP, Q_DOWN, Q_REMOVE, Q_FOLDER, Q_INFO };
 
 static void item_picked(int choice, void *ctx)
 {
@@ -107,6 +108,15 @@ static void item_picked(int choice, void *ctx)
 		if (app.mpd.song_pos >= 0 && idx != app.mpd.song_pos)
 			mpdc_queue_move(idx, idx > app.mpd.song_pos ? app.mpd.song_pos + 1 : app.mpd.song_pos);
 		break;
+	case Q_RADIO: {
+		struct kvbuf b;
+		kv_init(&b);
+		kv_raw(&b, "radio");
+		kv_str(&b, "uri", it->uri);
+		sysc_send_line(b.s);
+		kv_free(&b);
+		break;
+	}
 	case Q_UP:
 		if (idx > 0)
 			mpdc_queue_move(idx, idx - 1);
@@ -134,13 +144,13 @@ static void item_picked(int choice, void *ctx)
 
 static void hold(void *ctx, int row)
 {
-	static const char *const items[] = { "Play", "Play next", "Move up", "Move down", "Remove", "Go to folder", "File" };
+	static const char *const items[] = { "Play", "Play next", "Start radio", "Move up", "Move down", "Remove", "Go to folder", "File" };
 	struct queue *q = ctx;
 	const struct item *it = pager_at(&q->z, q->g.map[row]);
 	char buf[256];
 
 	if (it)
-		ui_menu(song_label(it, buf, sizeof(buf)), items, 7, item_picked, (void *)(intptr_t)q->g.map[row]);
+		ui_menu(song_label(it, buf, sizeof(buf)), items, 8, item_picked, (void *)(intptr_t)q->g.map[row]);
 }
 
 static const struct vlist_ops ops = { .count = count, .row = row, .click = click, .hold = hold };
@@ -189,7 +199,20 @@ static void title_picked(int idx, void *ctx)
 		if (app.mpd.song_pos >= 0)
 			vlist_scroll_to(q->list, groups_row_of(&q->g, app.mpd.song_pos), true);
 		break;
+	case 1:
+		sysc_send("radio");
+		break;
+	case 2:
+		ui_text_input("Save as playlist", "", false, save_named, NULL);
+		break;
+	case 3:
+		if (mpdc() && !mpd_run_shuffle(mpdc()))
+			mpdc_check("shuffle");
+		break;
 	case 4:
+		ui_confirm("Clear the queue?", "Clear", do_clear, NULL);
+		break;
+	case 5:
 		if (q->z.n > SORT_MAX) {
 			ui_toast("Too many songs to sort");
 			break;
@@ -198,27 +221,17 @@ static void title_picked(int idx, void *ctx)
 		q->n_presets = sort_presets(&q->labels, &q->presets);
 		ui_menu("Sort by", (const char *const *)q->labels, q->n_presets, sort_picked, q);
 		break;
-	case 5:
+	case 6:
 		ui_pick("Group by", groups_labels, 4, set_get_enum("pl.group"), group_picked, NULL);
-		break;
-	case 1:
-		ui_text_input("Save as playlist", "", false, save_named, NULL);
-		break;
-	case 2:
-		if (mpdc() && !mpd_run_shuffle(mpdc()))
-			mpdc_check("shuffle");
-		break;
-	case 3:
-		ui_confirm("Clear the queue?", "Clear", do_clear, NULL);
 		break;
 	}
 }
 
 static void title_click(lv_event_t *e)
 {
-	static const char *const items[] = { "Go to current", "Save as playlist…", "Shuffle queue", "Clear queue", "Sort…",
-					     "Group by…" };
-	ui_menu("Queue", items, 6, title_picked, lv_event_get_user_data(e));
+	static const char *const items[] = { "Go to current", "Start radio", "Save as playlist…", "Shuffle queue", "Clear queue",
+					     "Sort…", "Group by…" };
+	ui_menu("Queue", items, 7, title_picked, lv_event_get_user_data(e));
 }
 
 static void on_delete(lv_event_t *e)

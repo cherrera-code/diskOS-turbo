@@ -225,6 +225,21 @@ static void handle(struct client *cl, char *line)
 			kv_str(&b, "uri", resolved);
 			reply(cl, &b);
 		}
+	} else if (!strcmp(cmd, "radio")) {
+		char uri[512] = "", e[128] = "";
+		if (!kv_get(line, "uri", uri, sizeof(uri))) {
+			const char *rest = rest_of_line(line, 1);
+			if (*rest)
+				kv_decode(rest, strcspn(rest, "\r\n"), uri, sizeof(uri));
+		}
+		int added = mpdc_start_radio(uri[0] ? uri : NULL, true, e, sizeof(e));
+		if (added <= 0) {
+			err(cl, e[0] ? e : "no radio tracks available");
+		} else {
+			kv_raw(&b, "ok");
+			kv_int(&b, "added", added);
+			reply(cl, &b);
+		}
 	} else if (!strcmp(cmd, "vol")) {
 		if (a1[0] == '+' || a1[0] == '-')
 			volume_step(atoi(a1));

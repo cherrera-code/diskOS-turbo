@@ -394,24 +394,27 @@ static void menu_picked(int idx, void *ctx)
 		nav_push(&scr_queue, NULL);
 		break;
 	case 2:
-		add_to_playlist();
+		sysc_send("radio");
 		break;
 	case 3:
-		folders_open_uri(app.mpd.cur.uri);
+		add_to_playlist();
 		break;
 	case 4:
+		folders_open_uri(app.mpd.cur.uri);
+		break;
+	case 5:
 		if (lyrics_current() || lyrics_pending())
 			coverview_open(1);
 		else
 			ui_toast("No lyrics for this song");
 		break;
-	case 5:
+	case 6:
 		song_info();
 		break;
-	case 6:
+	case 7:
 		ui_pick("Cover", cover_labels, 5, set_get_enum("ui.cover_mode"), cover_picked, NULL);
 		break;
-	case 7:
+	case 8:
 		ui_pick("Sleep timer", sleep_labels, 7, -1, sleep_picked, NULL);
 		break;
 	}
@@ -419,10 +422,10 @@ static void menu_picked(int idx, void *ctx)
 
 static void open_menu(lv_event_t *e)
 {
-	static const char *const items[] = { "Play order", "Queue", "Add to playlist…", "Go to folder", "Lyrics", "Song info",
-					     "Cover style", "Sleep timer" };
+	static const char *const items[] = { "Play order", "Queue", "Start radio", "Add to playlist…", "Go to folder", "Lyrics",
+					     "Song info", "Cover style", "Sleep timer" };
 	(void)e;
-	ui_menu("Now playing", items, 8, menu_picked, NULL);
+	ui_menu("Now playing", items, 9, menu_picked, NULL);
 }
 
 static void open_queue(lv_event_t *e)

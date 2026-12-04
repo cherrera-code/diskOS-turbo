@@ -74,6 +74,14 @@ int main(void)
 	CHECK(set_put("ui.accent", "auto") == 0);
 	CHECK(set_put("keys.power.double.on", "favorite") == 0);
 	CHECK(set_put("keys.power.double.off", "start_radio") == 0);
+	CHECK(!set_get_bool("play.autoplay_radio"));
+	CHECK(set_put("play.autoplay_radio", "1") == 0);
+	CHECK(set_get_bool("play.autoplay_radio"));
+	CHECK(set_get_int("play.bookmark_min") == 15);
+	CHECK(set_put("play.bookmark_min", "125") == -2);
+	CHECK(set_put("play.bookmark_min", "-5") == -2);
+	CHECK(set_put("play.bookmark_min", "30") == 0);
+	CHECK(set_get_int("play.bookmark_min") == 30);
 
 	f = fopen(path, "w");
 	fprintf(f, "eq.dac=my:Warm\n");

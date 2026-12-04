@@ -487,3 +487,89 @@ def test_charge_full_toggles_skip_flag(stack, dsys):
     assert dsys.state()["batskip"] == "1"
     dsys.cmd("charge", "limit")
     assert dsys.state()["batskip"] == "0"
+
+
+def test_radio_command_and_action_queue_similar_tracks(stack, dsys, mpd):
+    seed = "Alpha Band/First Light/01 Dawn.flac"
+    mpd.cmd("clear")
+    mpd.cmd(f'add "{seed}"')
+    mpd.cmd("play 0")
+    mpd.wait(lambda s: s["state"] == "play", what="playing")
+
+    mark = stack.watch.mark()
+    r = dsys.cmd("radio")
+    assert r.ok, r.last
+    added = int(r.kv["added"])
+    assert added > 0
+    stack.watch.wait("toast", lambda kv: kv["text"].startswith("Radio: added "), since=mark)
+    mpd.wait(lambda s: int(s.get("playlistlength", 0)) == 1 + added, what="radio tracks queued")
+    uris = [v for k, v in mpd.cmd("playlistinfo") if k == "file"]
+    assert len(uris) == len(set(uris)), f"duplicate URIs in radio queue: {uris}"
+    assert any(u.startswith("Alpha Band/") and u != seed for u in uris[1:4]), uris
+
+    mpd.cmd("clear")
+    mpd.cmd("stop")
+    mpd.wait(lambda s: s["state"] == "stop", what="stopped")
+    r2 = dsys.cmd("radio", "Beta Duo/Twin Peaks/01 Left.ogg")
+    assert r2.ok and int(r2.kv["added"]) > 0
+    mpd.wait(lambda s: s["state"] == "play" and int(s.get("playlistlength", 0)) == int(r2.kv["added"]),
+             what="radio started playback")
+
+
+def test_autoplay_radio_triggers_on_natural_queue_end_not_manual_stop(stack, dsys, mpd):
+    dsys.set("play.autoplay_radio", "1")
+    mpd.wait(lambda s: s.get("repeat") == "0", what="repeat disabled for autoplay radio")
+
+    seed = "Alpha Band/First Light/01 Dawn.flac"
+    mpd.cmd("clear")
+    mpd.cmd(f'add "{seed}"')
+    mpd.cmd("play 0")
+    mpd.wait(lambda s: s["state"] == "play", what="playing")
+    mpd.cmd("stop")
+    mpd.wait(lambda s: s["state"] == "stop", what="manually stopped")
+    barrier(stack)
+    assert int(mpd.status().get("playlistlength", 0)) == 1
+
+    mpd.cmd("play 0")
+    mpd.wait(lambda s: s["state"] == "play", what="playing to queue end")
+    mpd.wait(lambda s: int(s.get("playlistlength", 0)) > 1 and s["state"] == "play",
+             what="autoplay radio queued and playing", timeout=10)
+
+
+@pytest.mark.stack(**SYS, env={"DISC_BOOKMARK_MIN_MS": "1000"})
+def test_long_track_bookmark_save_restore_and_clear(stack, dsys, mpd):
+    uri = "Long/Long Song.flac"
+    bm_path = os.path.join(stack.data, "bookmarks.tsv")
+
+    mpd.cmd("clear")
+    mpd.cmd(f'add "{uri}"')
+    mpd.cmd("play 0")
+    mpd.wait(lambda s: s["state"] == "play", what="long track playing")
+    mpd.cmd("seekcur 20")
+    mpd.wait(lambda s: float(s.get("elapsed", 0)) >= 19.5, what="seeked to 20s")
+    mpd.cmd("pause 1")
+    mpd.wait(lambda s: s["state"] == "pause", what="paused")
+    until(lambda: os.path.exists(bm_path) and uri in open(bm_path).read(), "bookmark saved", timeout=5)
+    lines = [l for l in open(bm_path).read().splitlines() if l.startswith(uri + "\t")]
+    assert len(lines) == 1 and 18000 <= int(lines[0].split("\t")[1]) <= 24000, lines
+
+    mpd.cmd("clear")
+    mpd.cmd('add "Alpha Band/First Light/01 Dawn.flac"')
+    mpd.cmd("play 0")
+    mpd.wait(lambda s: s["state"] == "play", what="short track playing")
+    mpd.cmd("pause 1")
+    barrier(stack)
+    assert "Alpha Band/First Light/01 Dawn.flac" not in open(bm_path).read()
+
+    mpd.cmd("clear")
+    mpd.cmd(f'add "{uri}"')
+    mark = stack.watch.mark()
+    mpd.cmd("play 0")
+    stack.watch.wait("toast", lambda kv: kv["text"].startswith("Resumed at 0:2"), since=mark, timeout=5)
+    mpd.wait(lambda s: float(s.get("elapsed", 0)) >= 18.0, what="bookmark restored", timeout=5)
+
+    mpd.cmd("seekcur 32")
+    mpd.wait(lambda s: float(s.get("elapsed", 0)) >= 31.5, what="near end")
+    mpd.cmd("pause 1")
+    mpd.wait(lambda s: s["state"] == "pause", what="paused near end")
+    until(lambda: uri not in open(bm_path).read(), "bookmark cleared near end", timeout=5)

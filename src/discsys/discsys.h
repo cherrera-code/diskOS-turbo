@@ -98,7 +98,12 @@ void mpdc_apply_order(void);
 void mpdc_apply_replaygain(void);
 void mpdc_apply_crossfade(void);
 int mpdc_toggle_favorite(const char *uri, char *resolved, size_t rlen, bool toast);
-void mpdc_start_radio(void);
+int mpdc_start_radio(const char *seed_uri, bool toast, char *err, size_t errlen);
+void mpdc_bookmark_flush(void);
+
+int bookmark_get(const char *uri, unsigned *pos_ms);
+int bookmark_set(const char *uri, unsigned pos_ms, unsigned dur_ms);
+int bookmark_clear(const char *uri);
 
 void library_init(void);
 void library_on_mpd(void);

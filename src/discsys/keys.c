@@ -143,7 +143,7 @@ bool action_run(const char *a)
 	} else if (!strcmp(a, "favorite")) {
 		mpdc_toggle_favorite(NULL, NULL, 0, true);
 	} else if (!strcmp(a, "start_radio")) {
-		mpdc_start_radio();
+		mpdc_start_radio(NULL, true, NULL, 0);
 	} else if (!strcmp(a, "poweroff")) {
 		power_off(false);
 	} else {

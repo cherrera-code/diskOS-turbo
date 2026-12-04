@@ -155,7 +155,7 @@ static void apply(const char *key)
 			g_source_remove(reload_src);
 		reload_src = g_timeout_add(300, discd_reload, NULL);
 	}
-	if (!strcmp(key, "play.order"))
+	if (!strcmp(key, "play.order") || !strcmp(key, "play.autoplay_radio"))
 		mpdc_apply_order();
 	else if (!strcmp(key, "play.replaygain"))
 		mpdc_apply_replaygain();

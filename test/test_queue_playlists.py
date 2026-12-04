@@ -12,8 +12,8 @@ pytestmark = pytest.mark.ui
 FIRST_LIGHT = [f"Alpha Band/First Light/0{i}.flac" for i in ("1 Dawn", "2 Morning Road", "3 High Noon", "4 Dusk")]
 TWIN_PEAKS = [f"Beta Duo/Twin Peaks/0{i}.ogg" for i in ("1 Left", "2 Right", "3 Center")]
 LONG = "Long/Long Song.flac"
-QUEUE_MENU = ["Go to current", "Save as playlist…", "Shuffle queue", "Clear queue", "Sort…", "Group by…"]
-TRACK_MENU = ["Play", "Play next", "Move up", "Move down", "Remove", "Go to folder", "File"]
+QUEUE_MENU = ["Go to current", "Start radio", "Save as playlist…", "Shuffle queue", "Clear queue", "Sort…", "Group by…"]
+TRACK_MENU = ["Play", "Play next", "Start radio", "Move up", "Move down", "Remove", "Go to folder", "File"]
 SORTS = ["Default", "Artist", "Newest first", "Folder", "Title", "Title, descending"]
 PLAYLIST_MENU = ["Play", "Shuffle", "Rename", "Play order", "Move up", "Move down", "Delete"]
 ROW_MENU = ["Play from here", "Move up", "Move down", "Remove", "Go to folder"]
@@ -103,6 +103,24 @@ def test_queue_title_menu_items(ui, mpd):
     queue_screen(ui, mpd, *FIRST_LIGHT)
     assert title_menu(ui) == QUEUE_MENU
     assert ui.state()["modalt"] == "Queue"
+
+
+def test_queue_title_start_radio_appends_tracks(ui, mpd):
+    queue_screen(ui, mpd, FIRST_LIGHT[0])
+    mpd.cmd("play 0")
+    ui.wait(lambda s: s["state"] == PLAY, what="playing")
+    title_menu(ui)
+    pick(ui, "Start radio")
+    mpd.wait(lambda s: int(s.get("playlistlength", 0)) > 1, what="radio tracks appended from queue")
+    assert mpd.queue()[0]["file"] == FIRST_LIGHT[0]
+
+
+def test_queue_track_hold_start_radio_seeds_from_track(ui, mpd):
+    queue_screen(ui, mpd, TWIN_PEAKS[0])
+    ui.hold_row("Left")
+    ui.tap_row("Start radio")
+    mpd.wait(lambda s: int(s.get("playlistlength", 0)) > 1, what="radio tracks appended from held track")
+    assert mpd.queue()[0]["file"] == TWIN_PEAKS[0]
 
 
 def test_go_to_current_scrolls_to_playing_song(ui, mpd):

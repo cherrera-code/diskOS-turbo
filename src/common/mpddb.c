@@ -6,9 +6,9 @@
 
 #define MAX_DEPTH 64
 
-enum { F_TITLE, F_ARTIST, F_ALBUM, F_ALBUMARTIST, F_DATE, F_TRACK, F_DISC, F_FORMAT, N_FIELDS };
+enum { F_TITLE, F_ARTIST, F_ALBUM, F_ALBUMARTIST, F_DATE, F_GENRE, F_TRACK, F_DISC, F_FORMAT, N_FIELDS };
 
-static const char *const names[N_FIELDS] = { "Title", "Artist", "Album", "AlbumArtist", "Date", "Track", "Disc", "Format" };
+static const char *const names[N_FIELDS] = { "Title", "Artist", "Album", "AlbumArtist", "Date", "Genre", "Track", "Disc", "Format" };
 
 struct song {
 	char *uri, *target, *f[N_FIELDS];
@@ -94,9 +94,20 @@ static void song_emit(struct reader *r, struct song *s)
 	if (!s->timed && s->end_ms > s->start_ms)
 		s->dur_ms = s->end_ms - s->start_ms;
 
-	struct mpddb_song o = { s->uri,	       s->f[F_TITLE], s->f[F_ARTIST], s->f[F_ALBUM],  s->f[F_ALBUMARTIST],
-				s->f[F_DATE], s->f[F_TRACK], s->f[F_DISC],   s->f[F_FORMAT], s->dur_ms,
-				s->added };
+	struct mpddb_song o = {
+		.uri = s->uri,
+		.title = s->f[F_TITLE],
+		.artist = s->f[F_ARTIST],
+		.album = s->f[F_ALBUM],
+		.albumartist = s->f[F_ALBUMARTIST],
+		.date = s->f[F_DATE],
+		.genre = s->f[F_GENRE],
+		.track = s->f[F_TRACK],
+		.disc = s->f[F_DISC],
+		.format = s->f[F_FORMAT],
+		.dur_ms = s->dur_ms,
+		.added = s->added,
+	};
 
 	r->cb(r->ctx, &o);
 	r->n++;

@@ -2,7 +2,7 @@
 #include <stdio.h>
 
 struct mpddb_song {
-	const char *uri, *title, *artist, *album, *albumartist, *date, *track, *disc, *format;
+	const char *uri, *title, *artist, *album, *albumartist, *date, *genre, *track, *disc, *format;
 	unsigned dur_ms;
 	long added;
 };
