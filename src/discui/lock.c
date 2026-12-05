@@ -10,14 +10,13 @@
 
 #define UNLOCK_PX 60
 #define RING 350
-#define CD_PX 196
-#define LABEL_PX 94
 
 enum { CM_NONE, CM_STATIC, CM_ROTATING, CM_VINYL, CM_CD };
 
-static lv_obj_t *lock, *ring, *clock_lbl, *date_lbl, *bat_lbl, *song_lbl, *artist_lbl, *cover_box, *cover_img, *disc_img, *spindle_img, *hint;
+static lv_obj_t *lock, *ring, *scrim, *clock_lbl, *date_lbl, *bat_lbl, *song_lbl, *artist_lbl, *cover_box, *cover_img, *spindle_img, *hint;
 static lv_timer_t *lock_anim;
 static int press_y, lock_angle;
+static bool lock_pressed;
 
 static bool lock_should_spin(void)
 {
@@ -25,31 +24,31 @@ static bool lock_should_spin(void)
 	char key[48];
 
 	snprintf(key, sizeof(key), "power.%s.anim", app.sys.profile[0] ? app.sys.profile : "balanced");
-	return lock && !lv_obj_is_hidden(lock) && !lv_obj_is_hidden(cover_box) &&
+	return lock && !lv_obj_is_hidden(lock) && !lv_obj_is_hidden(cover_box) && !lock_pressed &&
 	       (mode == CM_ROTATING || mode == CM_VINYL || mode == CM_CD) &&
 	       app.mpd.state == PS_PLAY && app.sys.screen_on && set_get_bool(key);
 }
 
 static void lock_anim_cb(lv_timer_t *t)
 {
-	int mode = set_get_enum("ui.cover_mode");
 	int fps = set_get_int("ui.anim_fps");
-	int per_s = mode == CM_VINYL ? 2000 : mode == CM_CD ? 600 : 300;
 	(void)t;
 
 	if (!lock_should_spin())
 		return;
-	lock_angle = (lock_angle + per_s / (fps > 0 ? fps : 15)) % 3600;
+	/* Smooth slow Discman spin (~36 deg/sec) */
+	lock_angle = (lock_angle + 360 / (fps > 0 ? fps : 15)) % 3600;
 	lv_image_set_rotation(cover_img, lock_angle);
 }
 
 static void lock_update_anim(void)
 {
 	int fps = set_get_int("ui.anim_fps");
+	int hz = fps > 0 ? (fps > 15 ? 15 : fps) : 15;
 
 	if (lock_should_spin()) {
 		if (!lock_anim)
-			lock_anim = lv_timer_create(lock_anim_cb, 1000 / (fps > 0 ? fps : 15), NULL);
+			lock_anim = lv_timer_create(lock_anim_cb, 1000 / hz, NULL);
 	} else if (lock_anim) {
 		lv_timer_delete(lock_anim);
 		lock_anim = NULL;
@@ -96,60 +95,41 @@ static void refresh(void)
 	lv_label_set_text(bat_lbl, buf);
 
 	lv_obj_set_hidden(cover_box, !show_cd);
-	lv_obj_set_hidden(disc_img, !show_cd || mode != CM_VINYL);
-	lv_obj_set_hidden(spindle_img, !show_cd || mode != CM_CD);
+	lv_obj_set_hidden(scrim, !show_cd);
+	lv_obj_set_hidden(spindle_img, !show_cd);
 
 	if (show_cd) {
-		int sz = mode == CM_VINYL ? LABEL_PX : CD_PX;
-		lv_obj_set_style_text_font(clock_lbl, app.font.l, 0);
-		lv_obj_align(clock_lbl, LV_ALIGN_TOP_MID, 0, 22);
-		lv_obj_align(bat_lbl, LV_ALIGN_TOP_MID, 0, 50);
-		lv_obj_set_hidden(date_lbl, true);
-		lv_obj_set_hidden(artist_lbl, true);
-
-		lv_obj_set_size(cover_box, sz, sz);
-		lv_obj_set_style_radius(cover_box, mode == CM_STATIC ? 14 : LV_RADIUS_CIRCLE, 0);
-		lv_obj_set_style_clip_corner(cover_box, mode == CM_STATIC || mode == CM_VINYL, 0);
-		lv_obj_set_style_bg_opa(cover_box, mode == CM_STATIC || mode == CM_VINYL ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-		lv_obj_center(cover_box);
-		lv_obj_center(disc_img);
-
-		if (mode == CM_VINYL) {
-			lv_image_set_src(disc_img, vinyl_disc());
-			lv_image_set_scale(disc_img, 256 * CD_PX / vinyl_disc()->header.w);
-			c = cover_thumb();
-			if (!c)
-				c = vinyl_label();
-		} else if (mode == CM_STATIC) {
-			c = cover_current();
-			if (!c)
-				c = cover_placeholder();
-		} else {
-			c = cover_thumb();
-			if (!c)
-				c = cover_placeholder_thumb();
-			if (mode == CM_CD) {
-				lv_image_set_src(spindle_img, cd_spindle());
-				lv_obj_center(spindle_img);
-			}
-		}
+		c = cover_current();
+		if (!c)
+			c = cover_placeholder();
 		lv_image_set_src(cover_img, c);
 		lv_image_set_pivot(cover_img, c->header.w / 2, c->header.h / 2);
-		lv_image_set_scale(cover_img, 256 * sz / (c->header.w ? c->header.w : 360));
+		lv_image_set_scale(cover_img, 256 * SCR_W / (c->header.w ? c->header.w : 360));
 		lv_obj_center(cover_img);
+
+		lv_image_set_src(spindle_img, cd_spindle());
+		lv_image_set_scale(spindle_img, 330);
+		lv_obj_center(spindle_img);
+
+		lv_obj_set_style_text_font(clock_lbl, app.font.m, 0);
+		lv_obj_align(clock_lbl, LV_ALIGN_TOP_MID, 0, 24);
+		lv_obj_align(bat_lbl, LV_ALIGN_TOP_MID, 0, 48);
+		lv_obj_set_hidden(date_lbl, true);
+		lv_obj_set_hidden(artist_lbl, true);
 
 		bool song = set_get_bool("lock.song");
 		lv_obj_set_hidden(song_lbl, !song);
 		lv_label_set_text(song_lbl, app.mpd.cur.title);
-		lv_obj_align(song_lbl, LV_ALIGN_TOP_MID, 0, 286);
+		lv_obj_align(song_lbl, LV_ALIGN_TOP_MID, 0, 282);
 	} else {
+		lv_obj_align(bat_lbl, LV_ALIGN_TOP_MID, 0, 28);
 		lv_obj_set_style_text_font(clock_lbl, app.font.clock, 0);
 		lv_obj_align(clock_lbl, LV_ALIGN_TOP_MID, 0, 86);
-		lv_obj_align(bat_lbl, LV_ALIGN_TOP_MID, 0, 28);
 		lv_obj_set_hidden(date_lbl, !valid || !set_get_bool("lock.date"));
 		strftime(buf, sizeof(buf), "%A, %d %B", &tm);
 		lv_label_set_text(date_lbl, buf);
 		lv_obj_align(date_lbl, LV_ALIGN_TOP_MID, 0, 174);
+
 		bool song = set_get_bool("lock.song") && has_song;
 		lv_obj_set_hidden(song_lbl, !song);
 		lv_obj_set_hidden(artist_lbl, !song);
@@ -177,6 +157,7 @@ void lock_update(void)
 	lv_obj_set_hidden(lock, !show);
 	status_set_visible(!show);
 	if (show) {
+		lock_pressed = false;
 		ui_modal_close_all();
 		shade_close();
 		lv_obj_move_foreground(lock);
@@ -194,11 +175,21 @@ static void touch(lv_event_t *e)
 	lv_indev_get_point(lv_indev_active(), &p);
 	if (c == LV_EVENT_PRESSED) {
 		press_y = p.y;
+		lock_pressed = true;
+		lock_update_anim();
 		sysc_send("screen activity");
-	} else if (c == LV_EVENT_RELEASED && press_y - p.y >= UNLOCK_PX) {
-		app.sys.locked = false;
-		lock_update();
-		sysc_send("screen unlock");
+	} else if (c == LV_EVENT_RELEASED) {
+		lock_pressed = false;
+		if (press_y - p.y >= UNLOCK_PX) {
+			app.sys.locked = false;
+			lock_update();
+			sysc_send("screen unlock");
+		} else {
+			lock_update_anim();
+		}
+	} else if (c == LV_EVENT_PRESS_LOST) {
+		lock_pressed = false;
+		lock_update_anim();
 	}
 }
 
@@ -212,7 +203,31 @@ void lock_init(void)
 	lv_obj_set_scrollable(lock, false);
 	lv_obj_add_event_cb(lock, touch, LV_EVENT_PRESSED, NULL);
 	lv_obj_add_event_cb(lock, touch, LV_EVENT_RELEASED, NULL);
+	lv_obj_add_event_cb(lock, touch, LV_EVENT_PRESS_LOST, NULL);
 
+	/* Full-screen 360x360 spinning CD cover */
+	cover_box = lv_obj_create(lock);
+	lv_obj_remove_style_all(cover_box);
+	lv_obj_set_size(cover_box, SCR_W, SCR_H);
+	lv_obj_set_style_radius(cover_box, LV_RADIUS_CIRCLE, 0);
+	lv_obj_set_style_clip_corner(cover_box, true, 0);
+	lv_obj_center(cover_box);
+	lv_obj_set_clickable(cover_box, false);
+	cover_img = lv_image_create(cover_box);
+	lv_obj_set_clickable(cover_img, false);
+	spindle_img = lv_image_create(lock);
+	lv_obj_set_clickable(spindle_img, false);
+
+	/* Subtle dark readability scrim over full-bleed art */
+	scrim = lv_obj_create(lock);
+	lv_obj_remove_style_all(scrim);
+	lv_obj_set_size(scrim, SCR_W, SCR_H);
+	lv_obj_set_style_bg_color(scrim, lv_color_hex(0x0a0b0e), 0);
+	lv_obj_set_style_bg_opa(scrim, LV_OPA_10, 0);
+	lv_obj_center(scrim);
+	lv_obj_set_clickable(scrim, false);
+
+	/* Outer 360 rim progress arc */
 	ring = lv_arc_create(lock);
 	lv_obj_set_size(ring, RING, RING);
 	lv_obj_center(ring);
@@ -226,35 +241,33 @@ void lock_init(void)
 	lv_obj_set_clickable(ring, false);
 
 	bat_lbl = ui_label(lock, &lv_font_montserrat_14, "");
-	lv_obj_set_style_text_color(bat_lbl, lv_color_hex(0x9a9a9a), 0);
+	lv_obj_set_style_text_color(bat_lbl, lv_color_hex(0xd8d8d8), 0);
 	clock_lbl = ui_label(lock, app.font.clock, "");
+	lv_obj_set_style_bg_color(clock_lbl, lv_color_hex(0x0a0b0e), 0);
+	lv_obj_set_style_bg_opa(clock_lbl, LV_OPA_40, 0);
+	lv_obj_set_style_radius(clock_lbl, 8, 0);
+	lv_obj_set_style_pad_hor(clock_lbl, 8, 0);
 	date_lbl = ui_label(lock, app.font.m, "");
-	lv_obj_set_style_text_color(date_lbl, lv_color_hex(0xb0b0b0), 0);
+	lv_obj_set_style_text_color(date_lbl, lv_color_hex(0xd0d0d0), 0);
 
-	disc_img = lv_image_create(lock);
-	lv_obj_set_clickable(disc_img, false);
-	cover_box = lv_obj_create(lock);
-	lv_obj_remove_style_all(cover_box);
-	lv_obj_set_style_bg_color(cover_box, lv_color_hex(0x202020), 0);
-	lv_obj_set_clickable(cover_box, false);
-	cover_img = lv_image_create(cover_box);
-	lv_obj_set_clickable(cover_img, false);
-	spindle_img = lv_image_create(cover_box);
-	lv_obj_set_clickable(spindle_img, false);
-
-	song_lbl = ui_label(lock, app.font.m, "");
-	lv_obj_set_size(song_lbl, 216, lv_font_get_line_height(app.font.m));
+	song_lbl = ui_label(lock, app.font.s, "");
+	lv_obj_set_size(song_lbl, 190, lv_font_get_line_height(app.font.s));
+	lv_obj_set_style_bg_color(song_lbl, lv_color_hex(0x0a0b0e), 0);
+	lv_obj_set_style_bg_opa(song_lbl, LV_OPA_40, 0);
+	lv_obj_set_style_radius(song_lbl, 8, 0);
+	lv_obj_set_style_pad_hor(song_lbl, 8, 0);
 	lv_obj_set_style_text_align(song_lbl, LV_TEXT_ALIGN_CENTER, 0);
 	lv_label_set_long_mode(song_lbl, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
 	artist_lbl = ui_label(lock, app.font.s, "");
-	lv_obj_set_size(artist_lbl, 210, lv_font_get_line_height(app.font.s));
+	lv_obj_set_size(artist_lbl, 190, lv_font_get_line_height(app.font.s));
 	lv_obj_set_style_text_align(artist_lbl, LV_TEXT_ALIGN_CENTER, 0);
 	lv_label_set_long_mode(artist_lbl, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
-	lv_obj_set_style_text_color(artist_lbl, lv_color_hex(0xb0b0b0), 0);
+	lv_obj_set_style_text_color(artist_lbl, lv_color_hex(0xd8d8d8), 0);
 
 	hint = ui_label(lock, &lv_font_montserrat_14, LV_SYMBOL_UP " swipe up");
-	lv_obj_set_style_text_color(hint, lv_color_hex(0x707070), 0);
-	lv_obj_align(hint, LV_ALIGN_TOP_MID, 0, 318);
+	lv_obj_set_style_text_color(hint, lv_color_hex(0x909090), 0);
+	lv_obj_set_style_text_opa(hint, LV_OPA_70, 0);
+	lv_obj_align(hint, LV_ALIGN_TOP_MID, 0, 314);
 
 	app_listen(lock, EV_SECOND | EV_STATUS | EV_SONG | EV_BAT | EV_SYS | EV_COVER | EV_SETTINGS, on_event, NULL);
 	lv_obj_set_hidden(lock, true);
