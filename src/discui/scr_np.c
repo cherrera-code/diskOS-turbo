@@ -10,18 +10,19 @@
 #include <string.h>
 
 #define RING 350
-#define COVER 172
-#define VINYL 180
-#define LABEL 86
+#define COVER 196
+#define VINYL 196
+#define LABEL 94
+#define HUD_HIDE_MS 4000
 #define SRC 360
 #define SCRUB_MS_PER_TURN 60000
 
 struct np {
 	lv_obj_t *scr, *ring, *time, *fmt, *box, *img, *disc, *spindle, *title, *artist, *play_lbl, *seek_lbl, *ctl[3];
-	lv_obj_t *fav_btn, *fav_lbl;
-	lv_timer_t *anim;
+	lv_obj_t *fav_btn, *fav_lbl, *hud;
+	lv_timer_t *anim, *hud_timer;
 	int angle, mode;
-	bool scrub;
+	bool scrub, pressed;
 	unsigned scrub_start, scrub_target;
 	float scrub_last, scrub_acc;
 };
@@ -70,7 +71,7 @@ static bool animate(struct np *n)
 	char key[48];
 
 	snprintf(key, sizeof(key), "power.%s.anim", app.sys.profile[0] ? app.sys.profile : "balanced");
-	return !n->scrub && (n->mode == CM_ROTATING || n->mode == CM_VINYL || n->mode == CM_CD) && app.mpd.state == PS_PLAY &&
+	return !n->scrub && !n->pressed && (n->mode == CM_ROTATING || n->mode == CM_VINYL || n->mode == CM_CD) && app.mpd.state == PS_PLAY &&
 	       app.sys.screen_on && lv_screen_active() == n->scr && !ui_modal_active() && set_get_bool(key);
 }
 
@@ -169,12 +170,12 @@ static void layout_mode(struct np *n)
 		lv_obj_set_style_clip_corner(n->box, true, 0);
 		lv_obj_set_style_bg_opa(n->box, LV_OPA_COVER, 0);
 	}
-	lv_obj_align(n->box, LV_ALIGN_CENTER, 0, -30);
-	lv_obj_align(n->disc, LV_ALIGN_CENTER, 0, -30);
+	lv_obj_center(n->box);
+	lv_obj_center(n->disc);
 	lv_obj_center(n->spindle);
-	lv_obj_set_width(n->title, n->mode == CM_NONE ? 280 : 250);
-	lv_obj_align(n->title, LV_ALIGN_CENTER, 0, n->mode == CM_NONE ? -30 : 72);
-	lv_obj_align(n->artist, LV_ALIGN_CENTER, 0, n->mode == CM_NONE ? 4 : 98);
+	lv_obj_set_width(n->title, n->mode == CM_NONE ? 280 : 220);
+	lv_obj_align(n->title, LV_ALIGN_TOP_MID, 0, n->mode == CM_NONE ? 140 : 284);
+	lv_obj_align(n->artist, LV_ALIGN_TOP_MID, 0, n->mode == CM_NONE ? 174 : 314);
 	n->angle = 0;
 	lv_image_set_rotation(n->img, 0);
 	update_cover(n);
@@ -222,6 +223,44 @@ static void on_event(uint32_t evs, void *ctx)
 		update_state(n);
 	if (evs & EV_SECOND)
 		update_time(n);
+}
+
+static void hud_hide_cb(lv_timer_t *t)
+{
+	struct np *n = lv_timer_get_user_data(t);
+	if (n->hud)
+		lv_obj_set_hidden(n->hud, true);
+	lv_timer_delete(t);
+	n->hud_timer = NULL;
+}
+
+static void hud_set(struct np *n, bool show)
+{
+	if (!n->hud)
+		return;
+	lv_obj_set_hidden(n->hud, !show);
+	if (n->hud_timer) {
+		lv_timer_delete(n->hud_timer);
+		n->hud_timer = NULL;
+	}
+	if (show)
+		n->hud_timer = lv_timer_create(hud_hide_cb, HUD_HIDE_MS, n);
+}
+
+static void open_coverview(lv_event_t *e)
+{
+	struct np *n = lv_event_get_user_data(e);
+	hud_set(n, false);
+	if (cover_current() || lyrics_current() || lyrics_pending())
+		coverview_open(-1);
+}
+
+static void on_box_press(lv_event_t *e)
+{
+	struct np *n = lv_event_get_user_data(e);
+	lv_event_code_t code = lv_event_get_code(e);
+	n->pressed = (code == LV_EVENT_PRESSED);
+	update_anim(n);
 }
 
 static void on_ctl(lv_event_t *e)
@@ -311,9 +350,8 @@ static void scrub(lv_event_t *e)
 
 static void cover_click(lv_event_t *e)
 {
-	(void)e;
-	if (cover_current() || lyrics_current() || lyrics_pending())
-		coverview_open(-1);
+	struct np *n = lv_event_get_user_data(e);
+	hud_set(n, lv_obj_is_hidden(n->hud));
 }
 
 static const char *const orders[] = { "seq", "random", "noloop", "single", "once" };
@@ -450,6 +488,8 @@ static void on_delete(lv_event_t *e)
 
 	if (n->anim)
 		lv_timer_delete(n->anim);
+	if (n->hud_timer)
+		lv_timer_delete(n->hud_timer);
 	free(n);
 }
 
@@ -460,6 +500,7 @@ static lv_obj_t *create(void *arg)
 
 	(void)arg;
 	n->scr = ui_screen("", NULL);
+	lv_obj_set_style_bg_color(n->scr, lv_color_hex(0x111216), 0);
 	lv_obj_set_user_data(n->scr, n);
 
 	n->ring = lv_arc_create(n->scr);
@@ -475,10 +516,13 @@ static lv_obj_t *create(void *arg)
 	lv_obj_set_clickable(n->ring, false);
 
 	n->time = ui_label(n->scr, app.font.s, "");
-	lv_obj_align(n->time, LV_ALIGN_TOP_MID, 0, 26);
+	lv_obj_align(n->time, LV_ALIGN_TOP_MID, 0, 52);
 	n->fmt = ui_label(n->scr, &lv_font_montserrat_14, "");
+	lv_obj_set_size(n->fmt, 184, lv_font_get_line_height(&lv_font_montserrat_14));
+	lv_obj_set_style_text_align(n->fmt, LV_TEXT_ALIGN_CENTER, 0);
+	lv_label_set_long_mode(n->fmt, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
 	lv_obj_set_style_text_color(n->fmt, lv_color_hex(0x8a8a8a), 0);
-	lv_obj_align(n->fmt, LV_ALIGN_TOP_MID, 0, 46);
+	lv_obj_set_hidden(n->fmt, true);
 
 	n->disc = lv_image_create(n->scr);
 	lv_obj_set_clickable(n->disc, false);
@@ -488,6 +532,9 @@ static lv_obj_t *create(void *arg)
 	lv_obj_set_style_bg_color(n->box, lv_color_hex(0x202020), 0);
 	lv_obj_set_style_bg_opa(n->box, LV_OPA_COVER, 0);
 	lv_obj_set_scrollable(n->box, false);
+	lv_obj_add_event_cb(n->box, on_box_press, LV_EVENT_PRESSED, n);
+	lv_obj_add_event_cb(n->box, on_box_press, LV_EVENT_RELEASED, n);
+	lv_obj_add_event_cb(n->box, on_box_press, LV_EVENT_PRESS_LOST, n);
 	lv_obj_add_event_cb(n->box, cover_click, LV_EVENT_SHORT_CLICKED, n);
 	lv_obj_set_press_lock(n->box, true);
 	lv_obj_add_event_cb(n->box, scrub, LV_EVENT_LONG_PRESSED, n);
@@ -504,34 +551,48 @@ static lv_obj_t *create(void *arg)
 	lv_obj_set_style_text_align(n->title, LV_TEXT_ALIGN_CENTER, 0);
 	lv_label_set_long_mode(n->title, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
 	n->artist = ui_label(n->scr, app.font.s, "");
-	lv_obj_set_size(n->artist, 240, lv_font_get_line_height(app.font.s));
+	lv_obj_set_size(n->artist, 172, lv_font_get_line_height(app.font.s));
 	lv_obj_set_style_text_align(n->artist, LV_TEXT_ALIGN_CENTER, 0);
 	lv_label_set_long_mode(n->artist, LV_LABEL_LONG_MODE_SCROLL_CIRCULAR);
 	lv_obj_set_style_text_color(n->artist, lv_color_hex(0xb0b0b0), 0);
 
-	row = lv_obj_create(n->scr);
+	n->hud = lv_obj_create(n->scr);
+	lv_obj_remove_style_all(n->hud);
+	lv_obj_set_size(n->hud, 220, 220);
+	lv_obj_set_style_radius(n->hud, LV_RADIUS_CIRCLE, 0);
+	lv_obj_set_style_bg_color(n->hud, lv_color_hex(0x0c0d11), 0);
+	lv_obj_set_style_bg_opa(n->hud, LV_OPA_80, 0);
+	lv_obj_set_scrollable(n->hud, false);
+	lv_obj_center(n->hud);
+	lv_obj_add_event_cb(n->hud, cover_click, LV_EVENT_SHORT_CLICKED, n);
+
+	row = lv_obj_create(n->hud);
 	lv_obj_remove_style_all(row);
 	lv_obj_set_size(row, 210, 64);
-	lv_obj_align(row, LV_ALIGN_BOTTOM_MID, 0, -14);
+	lv_obj_center(row);
 	lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
 	lv_obj_set_flex_align(row, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 	lv_obj_set_scrollable(row, false);
-	n->ctl[0] = ui_round_button(row, LV_SYMBOL_PREV, 48, on_ctl, (void *)0);
-	n->ctl[1] = ui_round_button(row, LV_SYMBOL_PLAY, 62, on_ctl, (void *)1);
+	n->ctl[0] = ui_round_button(row, LV_SYMBOL_PREV, 52, on_ctl, (void *)0);
+	n->ctl[1] = ui_round_button(row, LV_SYMBOL_PLAY, 64, on_ctl, (void *)1);
 	n->play_lbl = lv_obj_get_child(n->ctl[1], 0);
-	n->ctl[2] = ui_round_button(row, LV_SYMBOL_NEXT, 48, on_ctl, (void *)2);
+	n->ctl[2] = ui_round_button(row, LV_SYMBOL_NEXT, 52, on_ctl, (void *)2);
 
-	b = ui_round_button(n->scr, LV_SYMBOL_LIST, 40, open_queue, n);
+	b = ui_round_button(n->hud, LV_SYMBOL_LIST, 44, open_queue, n);
 	lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
-	lv_obj_align(b, LV_ALIGN_CENTER, -128, -30);
-	b = ui_round_button(n->scr, LV_SYMBOL_BARS, 40, open_menu, n);
-	lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
-	lv_obj_align(b, LV_ALIGN_CENTER, 128, -30);
-	n->fav_btn = ui_round_button(n->scr, "♡", 40, toggle_fav, n);
+	lv_obj_align(b, LV_ALIGN_TOP_MID, -52, 24);
+	n->fav_btn = ui_round_button(n->hud, "♡", 44, toggle_fav, n);
 	lv_obj_set_style_bg_opa(n->fav_btn, LV_OPA_TRANSP, 0);
 	n->fav_lbl = lv_obj_get_child(n->fav_btn, 0);
 	lv_obj_set_style_text_font(n->fav_lbl, app.font.l, 0);
-	lv_obj_align(n->fav_btn, LV_ALIGN_CENTER, 128, 20);
+	lv_obj_align(n->fav_btn, LV_ALIGN_TOP_MID, 0, 18);
+	b = ui_round_button(n->hud, LV_SYMBOL_BARS, 44, open_menu, n);
+	lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
+	lv_obj_align(b, LV_ALIGN_TOP_MID, 52, 24);
+	b = ui_round_button(n->hud, LV_SYMBOL_IMAGE, 44, open_coverview, n);
+	lv_obj_set_style_bg_opa(b, LV_OPA_TRANSP, 0);
+	lv_obj_align(b, LV_ALIGN_BOTTOM_MID, 0, -18);
+	lv_obj_set_hidden(n->hud, true);
 
 	n->seek_lbl = ui_label(n->scr, app.font.clock, "");
 	lv_obj_set_style_bg_color(n->seek_lbl, lv_color_black(), 0);

@@ -8,7 +8,7 @@
 #include <unistd.h>
 
 #define MAX_DEPTH 16
-#define STATUS_Y 12
+#define STATUS_Y 24
 #define STATUS_MAX_W 146
 
 static struct entry {

@@ -16,7 +16,7 @@
 #include <sys/stat.h>
 
 #define SIZE 360
-#define THUMB_PX 172
+#define THUMB_PX 196
 #define CD_SPINDLE_PX 68
 #define CACHE 4
 #define MAX_FILE (12 << 20)
