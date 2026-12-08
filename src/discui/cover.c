@@ -828,6 +828,96 @@ const lv_image_dsc_t *vinyl_label(void)
 	return &d;
 }
 
+const lv_image_dsc_t *cd_sheen(void)
+{
+	static lv_image_dsc_t d;
+	static uint32_t *px;
+	const int n = THUMB_PX;
+	const float R = n / 2.0f;
+
+	if (px)
+		return &d;
+	px = calloc(n * n, 4);
+	for (int y = 0; y < n; y++) {
+		float dy = y + 0.5f - R;
+		for (int x = 0; x < n; x++) {
+			float dx = x + 0.5f - R;
+			float dist = sqrtf(dx * dx + dy * dy);
+			if (dist <= 22.0f || dist >= R - 2.0f)
+				continue;
+			float r_mask = clampf((dist - 22.0f) / 8.0f) * clampf((R - 2.0f - dist) / 8.0f);
+			float u = (dx * 0.7660f - dy * 0.6428f);
+			float b1 = clampf(1.0f - fabsf(u - 22.0f) / 20.0f);
+			float b2 = clampf(1.0f - fabsf(u + 30.0f) / 16.0f);
+			float band = (b1 * b1 * 0.20f + b2 * b2 * 0.13f) * r_mask;
+			if (band <= 0.002f)
+				continue;
+			float tint = clampf((dx + dy) / (2.0f * R) + 0.5f);
+			float cr = mix(0.68f, 0.96f, tint);
+			float cg = mix(0.95f, 0.86f, 1.0f - fabsf(tint - 0.5f) * 2.0f);
+			float cb = mix(1.00f, 0.88f, tint);
+			px[y * n + x] = argb(band, cr, cg, cb);
+		}
+	}
+	dsc_init(&d, (uint8_t *)px, n, n);
+	return &d;
+}
+
+const lv_image_dsc_t *vinyl_tonearm(void)
+{
+	static lv_image_dsc_t d;
+	static uint32_t *px;
+	const int w = 88, h = 140;
+
+	if (px)
+		return &d;
+	px = calloc(w * h, 4);
+	for (int y = 0; y < h; y++) {
+		for (int x = 0; x < w; x++) {
+			float px_ = x + 0.5f, py = y + 0.5f;
+			float pd = sqrtf((px_ - 66.0f) * (px_ - 66.0f) + (py - 20.0f) * (py - 20.0f));
+			float sd = seg_dist(px_, py, 66.0f, 20.0f, 24.0f, 106.0f);
+			float hd = seg_dist(px_, py, 24.0f, 106.0f, 16.0f, 124.0f);
+			float a = 0.0f, cr = 0.78f, cg = 0.80f, cb = 0.84f;
+
+			if (pd < 14.0f) {
+				a = clampf(14.0f - pd);
+				if (pd < 7.5f) {
+					cr = 0.22f;
+					cg = 0.23f;
+					cb = 0.26f;
+				} else {
+					cr = 0.70f;
+					cg = 0.72f;
+					cb = 0.76f;
+				}
+			}
+			if (sd < 3.0f) {
+				float wa = clampf(3.0f - sd) * 0.92f;
+				if (wa > a) {
+					a = wa;
+					cr = 0.82f;
+					cg = 0.84f;
+					cb = 0.88f;
+				}
+			}
+			if (hd < 6.0f) {
+				float wa = clampf(6.0f - hd) * 0.95f;
+				if (wa > a) {
+					a = wa;
+					cr = 0.18f;
+					cg = 0.19f;
+					cb = 0.22f;
+				}
+			}
+			if (a > 0.0f)
+				px[y * w + x] = argb(a, cr, cg, cb);
+		}
+	}
+	dsc_init(&d, (uint8_t *)px, w, h);
+	return &d;
+}
+
 void cover_init(void)
 {
 	mpd_sock = strdup(MPD_SOCK);

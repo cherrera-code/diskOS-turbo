@@ -85,6 +85,18 @@ int main(void)
 	CHECK(set_put("ui.anim_fps", "30") == 0);
 	CHECK(set_put("ui.anim_fps", "60") == 0);
 	CHECK(set_put("ui.anim_fps", "61") == -2);
+	CHECK(!strcmp(set_get("ui.theme"), "holo"));
+	CHECK(set_put("ui.theme", "vinyl") == 0);
+	CHECK(set_put("ui.theme", "braun") == 0);
+	CHECK(set_put("ui.theme", "holo") == 0);
+	CHECK(!strcmp(set_get("ui.spin_mode"), "smooth"));
+	CHECK(set_put("ui.spin_mode", "glint") == 0);
+	CHECK(set_put("ui.spin_mode", "static") == 0);
+	CHECK(set_put("ui.spin_mode", "smooth") == 0);
+	CHECK(set_get_bool("ui.vinyl_tonearm"));
+	CHECK(set_put("ui.vinyl_tonearm", "0") == 0);
+	CHECK(!set_get_bool("ui.vinyl_tonearm"));
+	CHECK(set_put("ui.vinyl_tonearm", "1") == 0);
 
 	f = fopen(path, "w");
 	fprintf(f, "eq.dac=my:Warm\n");

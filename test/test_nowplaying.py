@@ -372,3 +372,41 @@ def test_rotate_on_cover_seeks(ui, mpd):
     back = float(mpd.wait(lambda s: float(s["elapsed"]) < ahead - 15, what="seek back")["elapsed"])
     assert back <= 12
     assert ui.state()["title"] == "Long Song"
+
+
+def test_themes_and_spin_modes(ui, mpd, dsys):
+    now_playing(ui, mpd, DAWN)
+    assert (cover(ui).w, cover(ui).h) == (196, 196)
+    dsys.set("ui.theme", "vinyl")
+    until(lambda: cover(ui).w == 94, "vinyl platter label size")
+    dsys.set("ui.vinyl_tonearm", "0")
+    dsys.set("ui.vinyl_tonearm", "1")
+    dsys.set("ui.theme", "braun")
+    until(lambda: cover(ui).w == 196, "braun cover size")
+    dsys.set("ui.theme", "holo")
+    dsys.set("ui.cover_mode", "cd")
+    for mode in ("glint", "static", "smooth"):
+        dsys.set("ui.spin_mode", mode)
+        assert cover(ui).w == 196
+    assert len(show_hud(ui)) == 7
+    ui.tap(115, 245)
+    until(lambda: buttons(ui) == [], "HUD closes after theme/spin test")
+
+
+def test_nowplaying_swipe_gestures(ui, mpd):
+    now_playing(ui, mpd, DAWN, LONG, DAWN)
+    assert buttons(ui) == []
+    ui.swipe(270, 180, 90, 180, 120)
+    mpd.wait(lambda s: s["song"] == "1", what="swipe left next")
+    assert buttons(ui) == []
+    ui.swipe(90, 180, 270, 180, 120)
+    mpd.wait(lambda s: s["song"] == "0", what="swipe right prev")
+    assert buttons(ui) == []
+    ui.swipe(180, 250, 180, 90, 120)
+    ui.wait(lambda s: s["nav"] == "home>nowplaying>queue", what="swipe up opens queue")
+    ui.back()
+    ui.wait(lambda s: s["nav"] == "home>nowplaying", what="back to nowplaying")
+    ui.swipe(180, 90, 180, 250, 120)
+    ui.wait(lambda s: s["shade"] == 1, what="swipe down opens shade")
+    ui.swipe(180, 300, 180, 120, 120)
+    ui.wait(lambda s: s["shade"] == 0, what="shade closes")

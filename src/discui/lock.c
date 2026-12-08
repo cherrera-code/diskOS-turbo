@@ -10,34 +10,48 @@
 
 #define UNLOCK_PX 60
 #define RING 350
+#define GLINT_FPS 12
 
 enum { CM_NONE, CM_STATIC, CM_ROTATING, CM_VINYL, CM_CD };
+enum { TH_HOLO, TH_VINYL, TH_BRAUN };
+enum { SM_SMOOTH, SM_GLINT, SM_STATIC };
 
-static lv_obj_t *lock, *ring, *clock_lbl, *date_lbl, *bat_lbl, *song_lbl, *artist_lbl, *cover_box, *cover_img, *spindle_img, *hint;
+static lv_obj_t *lock, *ring, *lock_glint, *clock_lbl, *date_lbl, *bat_lbl, *song_lbl, *artist_lbl, *cover_box, *cover_img, *spindle_img, *hint;
 static lv_timer_t *lock_anim;
-static int press_y, lock_angle;
+static int press_y, lock_angle, lock_glint_angle;
 static bool lock_pressed;
 
 static bool lock_should_spin(void)
 {
 	int mode = set_get_enum("ui.cover_mode");
+	int theme = set_get_enum("ui.theme");
+	int spin_mode = set_get_enum("ui.spin_mode");
 	char key[48];
 
 	snprintf(key, sizeof(key), "power.%s.anim", app.sys.profile[0] ? app.sys.profile : "balanced");
 	return lock && !lv_obj_is_hidden(lock) && !lv_obj_is_hidden(cover_box) && !lock_pressed &&
-	       (mode == CM_ROTATING || mode == CM_VINYL || mode == CM_CD) &&
+	       spin_mode != SM_STATIC &&
+	       (mode == CM_ROTATING || mode == CM_VINYL || mode == CM_CD || (theme == TH_VINYL && mode != CM_NONE)) &&
 	       app.mpd.state == PS_PLAY && app.sys.screen_on && set_get_bool(key);
 }
 
 static void lock_anim_cb(lv_timer_t *t)
 {
-	int fps = set_get_int("ui.anim_fps");
-	int hz = fps > 0 ? fps : 30;
-	int step = 360 / hz;
+	int spin_mode = set_get_enum("ui.spin_mode");
 	(void)t;
 
 	if (!lock_should_spin())
 		return;
+	if (spin_mode == SM_GLINT) {
+		lock_glint_angle = (lock_glint_angle + 8) % 360;
+		if (lock_glint)
+			lv_arc_set_rotation(lock_glint, lock_glint_angle);
+		return;
+	}
+	int fps = set_get_int("ui.anim_fps");
+	int hz = fps > 0 ? fps : 30;
+	int step = 360 / hz;
+
 	if (step < 1)
 		step = 1;
 	/* Smooth slow Discman spin (~36 deg/sec) */
@@ -47,15 +61,24 @@ static void lock_anim_cb(lv_timer_t *t)
 
 static void lock_update_anim(void)
 {
+	int spin_mode = set_get_enum("ui.spin_mode");
 	int fps = set_get_int("ui.anim_fps");
-	int hz = fps > 0 ? fps : 30;
+	int hz = spin_mode == SM_GLINT ? GLINT_FPS : (fps > 0 ? fps : 30);
 	uint32_t period = (uint32_t)(1000 / hz);
 	bool spin = lock_should_spin();
+	bool show_glint = lock && !lv_obj_is_hidden(cover_box) && spin_mode == SM_GLINT;
 
 	if (period < 1)
 		period = 1;
-	if (cover_img)
-		lv_image_set_antialias(cover_img, !spin);
+	if (cover_img) {
+		lv_image_set_antialias(cover_img, !(spin && spin_mode == SM_SMOOTH));
+		if (spin_mode != SM_SMOOTH) {
+			lock_angle = 0;
+			lv_image_set_rotation(cover_img, 0);
+		}
+	}
+	if (lock_glint)
+		lv_obj_set_hidden(lock_glint, !show_glint);
 	if (spin) {
 		if (!lock_anim)
 			lock_anim = lv_timer_create(lock_anim_cb, period, NULL);
@@ -76,19 +99,36 @@ static void refresh(void)
 	const char *unsynced = set_get("lock.unsynced");
 	const lv_image_dsc_t *c;
 	int mode = set_get_enum("ui.cover_mode");
+	int theme = set_get_enum("ui.theme");
 	unsigned e = mpd_elapsed_now();
 	unsigned t = app.mpd.total_ms ? app.mpd.total_ms : app.mpd.cur.duration_ms;
 	bool has_song = app.mpd.cur.uri[0] != 0;
 	bool show_cd = set_get_bool("lock.cover") && has_song && mode != CM_NONE;
+	lv_color_t ind = theme == TH_BRAUN ? lv_color_hex(0xE85D04)
+			 : theme == TH_VINYL ? lv_color_hex(0xE09F3E)
+					     : app.accent;
+	lv_color_t bg = theme == TH_BRAUN ? lv_color_hex(0xEAE6DC)
+			: theme == TH_VINYL ? lv_color_hex(0x12100E)
+					    : lv_color_hex(0x111216);
 
 	if (!lock || lv_obj_is_hidden(lock))
 		return;
 	localtime_r(&now, &tm);
 	valid = tm.tm_year >= 125 && (synced || strcmp(unsynced, "hide"));
 
-	lv_obj_set_style_arc_color(ring, app.accent, LV_PART_INDICATOR);
+	lv_obj_set_style_bg_color(lock, bg, 0);
+	lv_obj_set_style_arc_color(ring, theme == TH_BRAUN ? lv_color_hex(0xC6C0B4) : lv_color_hex(0x2a2a2a), LV_PART_MAIN);
+	lv_obj_set_style_arc_color(ring, ind, LV_PART_INDICATOR);
 	lv_obj_set_hidden(ring, !has_song);
 	lv_arc_set_value(ring, has_song && t ? (int)((uint64_t)e * 1000 / t) : 0);
+
+	lv_obj_set_style_text_color(clock_lbl, (!show_cd && theme == TH_BRAUN) ? lv_color_hex(0x16171A) : lv_color_white(), 0);
+	lv_obj_set_style_bg_opa(clock_lbl, show_cd ? LV_OPA_40 : LV_OPA_TRANSP, 0);
+	lv_obj_set_style_text_color(bat_lbl, (!show_cd && theme == TH_BRAUN) ? lv_color_hex(0x42454A) : lv_color_hex(0xd8d8d8), 0);
+	lv_obj_set_style_text_color(date_lbl, theme == TH_BRAUN ? lv_color_hex(0x42454A) : lv_color_hex(0xd0d0d0), 0);
+	lv_obj_set_style_text_color(song_lbl, (!show_cd && theme == TH_BRAUN) ? lv_color_hex(0x16171A) : lv_color_white(), 0);
+	lv_obj_set_style_bg_opa(song_lbl, show_cd ? LV_OPA_40 : LV_OPA_TRANSP, 0);
+	lv_obj_set_style_text_color(artist_lbl, theme == TH_BRAUN ? lv_color_hex(0x42454A) : lv_color_hex(0xd8d8d8), 0);
 
 	lv_obj_set_hidden(clock_lbl, !valid);
 	if (valid) {
@@ -233,6 +273,21 @@ void lock_init(void)
 	lv_obj_set_clickable(cover_img, false);
 	spindle_img = lv_image_create(lock);
 	lv_obj_set_clickable(spindle_img, false);
+
+	lock_glint = lv_arc_create(lock);
+	lv_obj_set_size(lock_glint, 300, 300);
+	lv_obj_center(lock_glint);
+	lv_arc_set_bg_angles(lock_glint, 0, 360);
+	lv_arc_set_range(lock_glint, 0, 360);
+	lv_arc_set_value(lock_glint, 36);
+	lv_obj_set_style_bg_opa(lock_glint, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_arc_opa(lock_glint, LV_OPA_TRANSP, LV_PART_MAIN);
+	lv_obj_set_style_arc_width(lock_glint, 4, LV_PART_INDICATOR);
+	lv_obj_set_style_arc_color(lock_glint, lv_color_white(), LV_PART_INDICATOR);
+	lv_obj_set_style_arc_opa(lock_glint, LV_OPA_60, LV_PART_INDICATOR);
+	lv_obj_set_style_opa(lock_glint, LV_OPA_TRANSP, LV_PART_KNOB);
+	lv_obj_set_clickable(lock_glint, false);
+	lv_obj_set_hidden(lock_glint, true);
 
 	/* Outer 360 rim progress arc */
 	ring = lv_arc_create(lock);

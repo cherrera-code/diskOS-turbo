@@ -16,18 +16,29 @@
 #define HUD_HIDE_MS 4000
 #define SRC 360
 #define SCRUB_MS_PER_TURN 60000
+#define NP_SWIPE_PX 55
+#define GLINT_FPS 12
 
 struct np {
-	lv_obj_t *scr, *ring, *time, *fmt, *box, *img, *disc, *spindle, *title, *artist, *play_lbl, *seek_lbl, *ctl[3];
+	lv_obj_t *scr, *ring, *time, *fmt, *box, *img, *disc, *spindle, *sheen, *tonearm, *glint;
+	lv_obj_t *title, *artist, *play_lbl, *seek_lbl, *ctl[3];
 	lv_obj_t *fav_btn, *fav_lbl, *hud;
 	lv_timer_t *anim, *hud_timer;
-	int angle, mode;
-	bool scrub, pressed;
+	int angle, glint_angle, mode, theme, spin_mode;
+	bool scrub, pressed, press_active, swiped;
+	int press_x, press_y;
 	unsigned scrub_start, scrub_target;
 	float scrub_last, scrub_acc;
 };
 
 enum { CM_NONE, CM_STATIC, CM_ROTATING, CM_VINYL, CM_CD };
+enum { TH_HOLO, TH_VINYL, TH_BRAUN };
+enum { SM_SMOOTH, SM_GLINT, SM_STATIC };
+
+static int effective_mode(const struct np *n)
+{
+	return (n->theme == TH_VINYL && n->mode != CM_NONE) ? CM_VINYL : n->mode;
+}
 
 static unsigned total_ms(void)
 {
@@ -69,40 +80,64 @@ static void update_format(struct np *n)
 static bool animate(struct np *n)
 {
 	char key[48];
+	int eff = effective_mode(n);
 
 	snprintf(key, sizeof(key), "power.%s.anim", app.sys.profile[0] ? app.sys.profile : "balanced");
-	return !n->scrub && !n->pressed && !app.sys.locked &&
-	       (n->mode == CM_ROTATING || n->mode == CM_VINYL || n->mode == CM_CD) && app.mpd.state == PS_PLAY &&
-	       app.sys.screen_on && lv_screen_active() == n->scr && !ui_modal_active() && set_get_bool(key);
+	if (n->spin_mode == SM_STATIC || n->scrub || n->pressed || app.sys.locked)
+		return false;
+	if (eff != CM_ROTATING && eff != CM_VINYL && eff != CM_CD)
+		return false;
+	return app.mpd.state == PS_PLAY && app.sys.screen_on && lv_screen_active() == n->scr && !ui_modal_active() && set_get_bool(key);
 }
 
 static void anim_cb(lv_timer_t *t)
 {
 	struct np *n = lv_timer_get_user_data(t);
-	int fps = set_get_int("ui.anim_fps");
-	int hz = fps > 0 ? fps : 10;
-	int per_s = n->mode == CM_VINYL ? 2000 : n->mode == CM_CD ? 600 : 300;
-	int step = per_s / hz;
+	int eff = effective_mode(n);
 
 	if (!animate(n))
 		return;
+	if (n->spin_mode == SM_GLINT) {
+		n->glint_angle = (n->glint_angle + 8) % 360;
+		lv_arc_set_rotation(n->glint, n->glint_angle);
+		return;
+	}
+	int fps = set_get_int("ui.anim_fps");
+	int hz = fps > 0 ? fps : 10;
+	int per_s = eff == CM_VINYL ? 2000 : eff == CM_CD ? 600 : 300;
+	int step = per_s / hz;
+
 	if (step < 1)
 		step = 1;
 	n->angle = (n->angle + step) % 3600;
 	lv_image_set_rotation(n->img, n->angle);
 }
 
+static void update_glint_vis(struct np *n)
+{
+	int eff = effective_mode(n);
+	bool show = n->spin_mode == SM_GLINT && eff != CM_NONE;
+
+	if (n->glint)
+		lv_obj_set_hidden(n->glint, !show);
+}
+
 static void update_anim(struct np *n)
 {
 	int fps = set_get_int("ui.anim_fps");
-	int hz = fps > 0 ? fps : 10;
+	int hz = n->spin_mode == SM_GLINT ? GLINT_FPS : (fps > 0 ? fps : 10);
 	uint32_t period = (uint32_t)(1000 / hz);
 	bool spin = animate(n);
 
 	if (period < 1)
 		period = 1;
 	if (n->img)
-		lv_image_set_antialias(n->img, !spin);
+		lv_image_set_antialias(n->img, !(spin && n->spin_mode == SM_SMOOTH));
+	if (n->spin_mode != SM_SMOOTH && n->img && !n->scrub) {
+		n->angle = 0;
+		lv_image_set_rotation(n->img, 0);
+	}
+	update_glint_vis(n);
 	if (spin) {
 		if (!n->anim)
 			n->anim = lv_timer_create(anim_cb, period, n);
@@ -117,15 +152,16 @@ static void update_anim(struct np *n)
 static void update_cover(struct np *n)
 {
 	const lv_image_dsc_t *c;
-	int size = n->mode == CM_VINYL ? LABEL : COVER;
+	int eff = effective_mode(n);
+	int size = eff == CM_VINYL ? LABEL : COVER;
 
-	if (n->mode == CM_NONE)
+	if (eff == CM_NONE)
 		return;
-	if (n->mode == CM_STATIC) {
+	if (eff == CM_STATIC) {
 		c = cover_current();
 		if (!c)
 			c = cover_placeholder();
-	} else if (n->mode == CM_VINYL) {
+	} else if (eff == CM_VINYL) {
 		c = cover_thumb();
 		if (!c)
 			c = vinyl_label();
@@ -144,39 +180,96 @@ static void update_fav(struct np *n)
 {
 	bool has = app.mpd.cur.uri[0] != 0;
 	bool fav = has && fav_has(app.mpd.cur.uri);
+	lv_color_t accent = n->theme == TH_BRAUN ? lv_color_hex(0xE85D04)
+			    : n->theme == TH_VINYL ? lv_color_hex(0xE09F3E)
+						   : app.accent;
 
 	lv_label_set_text(n->fav_lbl, fav ? "♥" : "♡");
-	lv_obj_set_style_text_color(n->fav_lbl, fav ? app.accent : has ? lv_color_hex(0x9a9a9a) : lv_color_hex(0x404040), 0);
+	lv_obj_set_style_text_color(n->fav_lbl, fav ? accent : has ? lv_color_hex(0x9a9a9a) : lv_color_hex(0x404040), 0);
 }
 
 static void update_accent(struct np *n)
 {
-	lv_obj_set_style_arc_color(n->ring, app.accent, LV_PART_INDICATOR);
-	lv_obj_set_style_bg_color(n->ring, app.accent, LV_PART_KNOB);
+	lv_color_t ind = n->theme == TH_BRAUN ? lv_color_hex(0xE85D04)
+			 : n->theme == TH_VINYL ? lv_color_hex(0xE09F3E)
+						: app.accent;
+
+	lv_obj_set_style_arc_color(n->ring, ind, LV_PART_INDICATOR);
+	lv_obj_set_style_bg_color(n->ring, ind, LV_PART_KNOB);
 	for (int i = 0; i < 3; i++)
-		lv_obj_set_style_bg_color(n->ctl[i], app.accent, 0);
+		lv_obj_set_style_bg_color(n->ctl[i], ind, 0);
 	update_fav(n);
+}
+
+static void update_tonearm(struct np *n)
+{
+	bool show = n->theme == TH_VINYL && n->mode != CM_NONE && set_get_bool("ui.vinyl_tonearm");
+
+	lv_obj_set_hidden(n->tonearm, !show);
+	if (show)
+		lv_image_set_rotation(n->tonearm, app.mpd.state == PS_PLAY ? 0 : -180);
+}
+
+static void apply_theme(struct np *n)
+{
+	lv_color_t bg = n->theme == TH_BRAUN ? lv_color_hex(0xEAE6DC)
+			: n->theme == TH_VINYL ? lv_color_hex(0x12100E)
+					       : lv_color_hex(0x111216);
+	lv_color_t title_c = n->theme == TH_BRAUN ? lv_color_hex(0x16171A)
+			     : n->theme == TH_VINYL ? lv_color_hex(0xF4EDE1)
+						    : lv_color_white();
+	lv_color_t sub_c = n->theme == TH_BRAUN ? lv_color_hex(0x42454A)
+			   : n->theme == TH_VINYL ? lv_color_hex(0xB8AA96)
+						  : lv_color_hex(0xB0B0B0);
+	lv_color_t time_c = n->theme == TH_BRAUN ? lv_color_hex(0x16171A)
+			    : n->theme == TH_VINYL ? lv_color_hex(0xD8CCB8)
+						   : lv_color_white();
+	lv_color_t track_c = n->theme == TH_BRAUN ? lv_color_hex(0xC6C0B4)
+			     : n->theme == TH_VINYL ? lv_color_hex(0x2C2620)
+						    : lv_color_hex(0x2A2A2A);
+
+	lv_obj_set_style_bg_color(n->scr, bg, 0);
+	lv_obj_set_style_text_color(n->title, title_c, 0);
+	lv_obj_set_style_text_color(n->artist, sub_c, 0);
+	lv_obj_set_style_text_color(n->time, time_c, 0);
+	lv_obj_set_style_arc_color(n->ring, track_c, LV_PART_MAIN);
+	lv_obj_set_style_bg_color(n->hud, n->theme == TH_BRAUN ? lv_color_hex(0x16171A) : lv_color_hex(0x0c0d11), 0);
+	lv_obj_set_style_bg_opa(n->hud, n->theme == TH_BRAUN ? LV_OPA_90 : LV_OPA_80, 0);
+	lv_obj_set_style_border_width(n->box, n->theme == TH_BRAUN && n->mode != CM_NONE ? 1 : 0, 0);
+	lv_obj_set_style_border_color(n->box, lv_color_hex(0xB5AFA2), 0);
 }
 
 static void layout_mode(struct np *n)
 {
+	int eff;
+
 	n->mode = set_get_enum("ui.cover_mode");
-	lv_obj_set_hidden(n->box, n->mode == CM_NONE);
-	lv_obj_set_hidden(n->disc, n->mode != CM_VINYL);
-	lv_obj_set_hidden(n->spindle, n->mode != CM_CD);
-	if (n->mode == CM_VINYL) {
+	n->theme = set_get_enum("ui.theme");
+	n->spin_mode = set_get_enum("ui.spin_mode");
+	if (n->theme < TH_HOLO || n->theme > TH_BRAUN)
+		n->theme = TH_HOLO;
+	if (n->spin_mode < SM_SMOOTH || n->spin_mode > SM_STATIC)
+		n->spin_mode = SM_SMOOTH;
+	eff = effective_mode(n);
+
+	apply_theme(n);
+	lv_obj_set_hidden(n->box, eff == CM_NONE);
+	lv_obj_set_hidden(n->disc, eff != CM_VINYL);
+	lv_obj_set_hidden(n->spindle, eff != CM_CD);
+	lv_obj_set_hidden(n->sheen, !(n->theme == TH_HOLO && (eff == CM_CD || eff == CM_ROTATING)));
+	if (eff == CM_VINYL) {
 		lv_obj_set_size(n->box, LABEL, LABEL);
 		lv_obj_set_style_radius(n->box, LV_RADIUS_CIRCLE, 0);
 		lv_obj_set_style_clip_corner(n->box, true, 0);
 		lv_obj_set_style_bg_opa(n->box, LV_OPA_COVER, 0);
 		lv_image_set_src(n->disc, vinyl_disc());
 		lv_image_set_scale(n->disc, 256 * VINYL / vinyl_disc()->header.w);
-	} else if (n->mode == CM_ROTATING || n->mode == CM_CD) {
+	} else if (eff == CM_ROTATING || eff == CM_CD) {
 		lv_obj_set_size(n->box, COVER, COVER);
 		lv_obj_set_style_radius(n->box, LV_RADIUS_CIRCLE, 0);
 		lv_obj_set_style_clip_corner(n->box, false, 0);
 		lv_obj_set_style_bg_opa(n->box, LV_OPA_TRANSP, 0);
-		if (n->mode == CM_CD)
+		if (eff == CM_CD)
 			lv_image_set_src(n->spindle, cd_spindle());
 	} else {
 		lv_obj_set_size(n->box, COVER, COVER);
@@ -187,12 +280,15 @@ static void layout_mode(struct np *n)
 	lv_obj_center(n->box);
 	lv_obj_center(n->disc);
 	lv_obj_center(n->spindle);
-	lv_obj_set_width(n->title, n->mode == CM_NONE ? 280 : 220);
-	lv_obj_align(n->title, LV_ALIGN_TOP_MID, 0, n->mode == CM_NONE ? 140 : 284);
-	lv_obj_align(n->artist, LV_ALIGN_TOP_MID, 0, n->mode == CM_NONE ? 174 : 314);
+	lv_obj_set_width(n->title, eff == CM_NONE ? 280 : 220);
+	lv_obj_align(n->title, LV_ALIGN_TOP_MID, 0, eff == CM_NONE ? 140 : 284);
+	lv_obj_align(n->artist, LV_ALIGN_TOP_MID, 0, eff == CM_NONE ? 174 : 314);
 	n->angle = 0;
 	lv_image_set_rotation(n->img, 0);
 	update_cover(n);
+	update_tonearm(n);
+	update_glint_vis(n);
+	update_accent(n);
 }
 
 static void update_song(struct np *n)
@@ -216,6 +312,7 @@ static void update_state(struct np *n)
 	lv_label_set_text(n->play_lbl, app.mpd.state == PS_PLAY ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
 	update_time(n);
 	update_format(n);
+	update_tonearm(n);
 	update_anim(n);
 }
 
@@ -323,6 +420,7 @@ static void scrub(lv_event_t *e)
 	if (code == LV_EVENT_LONG_PRESSED) {
 		if (!total_ms() || app.mpd.state == PS_STOP || app.mpd.state == PS_UNKNOWN)
 			return;
+		n->press_active = false;
 		n->scrub = true;
 		n->scrub_last = touch_angle(n);
 		n->scrub_acc = 0;
@@ -362,9 +460,56 @@ static void scrub(lv_event_t *e)
 	}
 }
 
+static void on_swipe(lv_event_t *e)
+{
+	struct np *n = lv_event_get_user_data(e);
+	lv_event_code_t code = lv_event_get_code(e);
+	lv_point_t p;
+
+	lv_indev_get_point(lv_indev_active(), &p);
+	if (code == LV_EVENT_PRESSED) {
+		n->press_x = p.x;
+		n->press_y = p.y;
+		n->press_active = true;
+		n->swiped = false;
+		return;
+	}
+	if (code == LV_EVENT_PRESS_LOST) {
+		n->press_active = false;
+		return;
+	}
+	if (code != LV_EVENT_RELEASED || !n->press_active)
+		return;
+	n->press_active = false;
+	if (n->scrub || !lv_obj_is_hidden(n->hud) || app.sys.locked || ui_modal_active() || shade_is_open())
+		return;
+	int dx = p.x - n->press_x, dy = p.y - n->press_y;
+	if (abs(dx) < NP_SWIPE_PX && abs(dy) < NP_SWIPE_PX)
+		return;
+	if (abs(dx) >= abs(dy)) {
+		n->swiped = true;
+		if (dx < 0)
+			mpdc_next();
+		else
+			mpdc_prev();
+	} else {
+		n->swiped = true;
+		if (dy < 0)
+			nav_push(&scr_queue, NULL);
+		else {
+			shade_drag(100, false);
+			shade_drag(100, true);
+		}
+	}
+}
+
 static void cover_click(lv_event_t *e)
 {
 	struct np *n = lv_event_get_user_data(e);
+	if (n->swiped) {
+		n->swiped = false;
+		return;
+	}
 	hud_set(n, lv_obj_is_hidden(n->hud));
 }
 
@@ -515,7 +660,11 @@ static lv_obj_t *create(void *arg)
 	(void)arg;
 	n->scr = ui_screen("", NULL);
 	lv_obj_set_style_bg_color(n->scr, lv_color_hex(0x111216), 0);
+	lv_obj_set_scrollable(n->scr, false);
 	lv_obj_set_user_data(n->scr, n);
+	lv_obj_add_event_cb(n->scr, on_swipe, LV_EVENT_PRESSED, n);
+	lv_obj_add_event_cb(n->scr, on_swipe, LV_EVENT_RELEASED, n);
+	lv_obj_add_event_cb(n->scr, on_swipe, LV_EVENT_PRESS_LOST, n);
 
 	n->ring = lv_arc_create(n->scr);
 	lv_obj_set_size(n->ring, RING, RING);
@@ -549,6 +698,9 @@ static lv_obj_t *create(void *arg)
 	lv_obj_add_event_cb(n->box, on_box_press, LV_EVENT_PRESSED, n);
 	lv_obj_add_event_cb(n->box, on_box_press, LV_EVENT_RELEASED, n);
 	lv_obj_add_event_cb(n->box, on_box_press, LV_EVENT_PRESS_LOST, n);
+	lv_obj_add_event_cb(n->box, on_swipe, LV_EVENT_PRESSED, n);
+	lv_obj_add_event_cb(n->box, on_swipe, LV_EVENT_RELEASED, n);
+	lv_obj_add_event_cb(n->box, on_swipe, LV_EVENT_PRESS_LOST, n);
 	lv_obj_add_event_cb(n->box, cover_click, LV_EVENT_SHORT_CLICKED, n);
 	lv_obj_set_press_lock(n->box, true);
 	lv_obj_add_event_cb(n->box, scrub, LV_EVENT_LONG_PRESSED, n);
@@ -560,6 +712,33 @@ static lv_obj_t *create(void *arg)
 	n->spindle = lv_image_create(n->box);
 	lv_obj_set_clickable(n->spindle, false);
 	lv_obj_center(n->spindle);
+
+	n->sheen = lv_image_create(n->scr);
+	lv_image_set_src(n->sheen, cd_sheen());
+	lv_obj_center(n->sheen);
+	lv_obj_set_clickable(n->sheen, false);
+
+	n->glint = lv_arc_create(n->scr);
+	lv_obj_set_size(n->glint, COVER, COVER);
+	lv_obj_center(n->glint);
+	lv_arc_set_bg_angles(n->glint, 0, 360);
+	lv_arc_set_range(n->glint, 0, 360);
+	lv_arc_set_value(n->glint, 36);
+	lv_obj_set_style_bg_opa(n->glint, LV_OPA_TRANSP, 0);
+	lv_obj_set_style_arc_opa(n->glint, LV_OPA_TRANSP, LV_PART_MAIN);
+	lv_obj_set_style_arc_width(n->glint, 4, LV_PART_INDICATOR);
+	lv_obj_set_style_arc_color(n->glint, lv_color_white(), LV_PART_INDICATOR);
+	lv_obj_set_style_arc_opa(n->glint, LV_OPA_60, LV_PART_INDICATOR);
+	lv_obj_set_style_opa(n->glint, LV_OPA_TRANSP, LV_PART_KNOB);
+	lv_obj_set_clickable(n->glint, false);
+	lv_obj_set_hidden(n->glint, true);
+
+	n->tonearm = lv_image_create(n->scr);
+	lv_image_set_src(n->tonearm, vinyl_tonearm());
+	lv_image_set_pivot(n->tonearm, 66, 20);
+	lv_obj_align(n->tonearm, LV_ALIGN_CENTER, 62, -16);
+	lv_obj_set_clickable(n->tonearm, false);
+	lv_obj_set_hidden(n->tonearm, true);
 
 	n->title = ui_label(n->scr, app.font.l, "");
 	lv_obj_set_style_text_align(n->title, LV_TEXT_ALIGN_CENTER, 0);
