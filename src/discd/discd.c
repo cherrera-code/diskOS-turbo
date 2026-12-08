@@ -556,6 +556,10 @@ int main(void)
 	resume_running_stream();
 	apply_spdif();
 	power_init();
+	if (!powered_down && rate_code < 0) {
+		idle_since = now_ms();
+		schedule_off();
+	}
 	jack_init();
 	usbhost_init(now_ms());
 	lfd = unix_listen(DISCD_SOCK, 0666);

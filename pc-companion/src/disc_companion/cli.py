@@ -44,10 +44,14 @@ def build_parser() -> argparse.ArgumentParser:
     sp_ctrl.add_argument("value", nargs="?", default=None, help="Optional value for action")
     sp_ctrl.add_argument("--json", action="store_true", dest="as_json", help="Emit JSON output")
 
-    sp_ing = sub.add_parser("ingest", help="Tag with ReplayGain 2.0, prep covers, upload, and update MPD")
+    sp_ing = sub.add_parser("ingest", help="Normalize tags, extract cover.jpg, ReplayGain 2.0, upload, and update MPD")
     sp_ing.add_argument("source_dir", type=Path, help="Local directory of audio files")
     sp_ing.add_argument("--transport", choices=["sftp", "usb", "dry-run"], default="dry-run")
     sp_ing.add_argument("--skip-replaygain", action="store_true", help="Skip rsgain tagging")
+    sp_ing.add_argument("--skip-exfat-sanitize", action="store_true", help="Skip exFAT filename sanitization")
+    sp_ing.add_argument("--skip-albumartist", action="store_true", help="Skip ALBUMARTIST normalization")
+    sp_ing.add_argument("--skip-cover-extract", action="store_true", help="Skip 500x500 baseline cover.jpg extraction")
+    sp_ing.add_argument("--cover-size", type=int, default=500, help="Target cover.jpg square size (default 500)")
     sp_ing.add_argument("--prepare-covers", action="store_true", help="Generate 360x360 and 172x172 circular covers")
     sp_ing.add_argument("--cover-out-dir", type=Path, default=None, help="Output directory for prepared covers")
     sp_ing.add_argument("--remote-subdir", default="", help="Optional subdirectory under /media/sd")
@@ -120,6 +124,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             target=target,
             transport=args.transport,
             skip_replaygain=args.skip_replaygain,
+            skip_exfat_sanitize=args.skip_exfat_sanitize,
+            skip_albumartist=args.skip_albumartist,
+            skip_cover_extract=args.skip_cover_extract,
+            cover_size=args.cover_size,
             do_prepare_covers=args.prepare_covers,
             cover_out_dir=args.cover_out_dir,
             remote_subdir=args.remote_subdir,

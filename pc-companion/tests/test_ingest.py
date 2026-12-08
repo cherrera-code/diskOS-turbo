@@ -8,10 +8,14 @@ from pathlib import Path
 from PIL import Image
 
 from disc_companion.ingest import (
+    extract_album_covers,
     ingest_directory,
     make_circular_cover,
     make_square_cover,
+    normalize_albumartist,
     run_replaygain,
+    sanitize_exfat_name,
+    sanitize_exfat_tree,
 )
 from disc_companion.models import DeviceTarget
 
@@ -106,6 +110,7 @@ def test_ingest_sftp_and_usb_mocked(tmp_path: Path):
         mpd_factory=FakeMpdCtx,  # type: ignore[arg-type]
     )
     assert res_sftp.replaygain_applied is True
+    assert "cover.jpg" in res_sftp.covers_extracted
     assert len(res_sftp.covers_prepared) == 2
     assert res_sftp.uploaded_files == ["01 Track.flac", "02 Track.mp3"]
     assert res_sftp.mpd_update_job == "42"
@@ -125,4 +130,67 @@ def test_ingest_sftp_and_usb_mocked(tmp_path: Path):
     )
     assert res_usb.transport == "usb"
     assert res_usb.replaygain_applied is False
-    assert sum(1 for c in cmds if "--push" in c) == 2
+    assert res_usb.covers_extracted == []
+    assert sum(1 for c in cmds if "--push" in c) == 3
+
+
+def test_exfat_sanitize_and_albumartist(tmp_path: Path):
+    assert sanitize_exfat_name('01: What? "Test" . ') == "01_ What_ _Test_"
+    album = tmp_path / "Artist: Live?"
+    album.mkdir()
+    bad_track = album / '01: Track*?.flac'
+    bad_track.write_bytes(b"fLaC")
+
+    renamed = sanitize_exfat_tree(tmp_path)
+    assert len(renamed) == 2
+    assert (tmp_path / "Artist_ Live_" / "01_ Track__.flac").is_file()
+
+    seen_set: list[list[str]] = []
+
+    def fake_metaflac(cmd, **_kwargs):
+        if "--show-tag=ALBUMARTIST" in cmd:
+            return subprocess.CompletedProcess(cmd, 0, stdout="ARTIST=Kessoku Band\nALBUMARTIST=\n", stderr="")
+        seen_set.append(list(cmd))
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    fixed = normalize_albumartist(
+        tmp_path,
+        runner=fake_metaflac,
+        which_fn=lambda n: "/usr/bin/metaflac" if n == "metaflac" else None,
+    )
+    assert fixed == ["Artist_ Live_/01_ Track__.flac"]
+    assert seen_set and "--set-tag=ALBUMARTIST=Kessoku Band" in seen_set[0]
+
+
+def test_extract_album_covers_embedded_and_resize(tmp_path: Path):
+    # Case 1: embedded cover extracted via metaflac mock
+    a1 = tmp_path / "EmbeddedAlbum"
+    a1.mkdir()
+    (a1 / "01.flac").write_bytes(b"fLaC")
+
+    def fake_extract(cmd, **_kwargs):
+        for arg in cmd:
+            if arg.startswith("--export-picture-to="):
+                out_p = Path(arg.split("=", 1)[1])
+                Image.new("RGBA", (800, 600), (10, 120, 220, 255)).save(out_p, format="PNG")
+                return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        return subprocess.CompletedProcess(cmd, 1, stdout="", stderr="")
+
+    # Case 2: non-compliant progressive / oversized folder cover normalized to 500x500 baseline cover.jpg
+    a2 = tmp_path / "FolderAlbum"
+    a2.mkdir()
+    (a2 / "01.flac").write_bytes(b"fLaC")
+    Image.new("RGB", (900, 700), (200, 50, 30)).save(a2 / "folder.png", format="PNG")
+
+    out = extract_album_covers(
+        tmp_path,
+        size=500,
+        runner=fake_extract,
+        which_fn=lambda n: "/usr/bin/metaflac" if n == "metaflac" else None,
+    )
+    assert sorted(out) == ["EmbeddedAlbum/cover.jpg", "FolderAlbum/cover.jpg"]
+    for sub in ("EmbeddedAlbum/cover.jpg", "FolderAlbum/cover.jpg"):
+        with Image.open(tmp_path / sub) as im:
+            assert im.size == (500, 500)
+            assert im.mode == "RGB"
+            assert not im.info.get("progressive")

@@ -121,6 +121,9 @@ class IngestResult(BaseModel):
 
     source_dir: str
     audio_files: list[str] = Field(default_factory=list)
+    sanitized_paths: list[str] = Field(default_factory=list)
+    albumartist_fixed: list[str] = Field(default_factory=list)
+    covers_extracted: list[str] = Field(default_factory=list)
     replaygain_applied: bool = False
     replaygain_skipped_reason: str | None = None
     covers_prepared: list[str] = Field(default_factory=list)

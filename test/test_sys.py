@@ -265,7 +265,7 @@ def test_key_double_and_long_press_skip_tracks(dsys, mpd):
     play_album(mpd)
     dsys.cmd("key", "play", "double")
     mpd.wait(lambda s: s.get("song") == "1", what="next song")
-    dsys.cmd("key", "play", "long")
+    dsys.cmd("key", "voldown", "double")
     mpd.wait(lambda s: s.get("song") == "0", what="previous song")
 
 
@@ -573,3 +573,24 @@ def test_long_track_bookmark_save_restore_and_clear(stack, dsys, mpd):
     mpd.cmd("pause 1")
     mpd.wait(lambda s: s["state"] == "pause", what="paused near end")
     until(lambda: uri not in open(bm_path).read(), "bookmark cleared near end", timeout=5)
+
+
+@pytest.mark.stack(**SYS)
+def test_side_button_macros_favorite_and_radio(stack, dsys, mpd):
+    seed = "Alpha Band/First Light/01 Dawn.flac"
+    fav_path = os.path.join(stack.data, "favorites.txt")
+
+    mpd.cmd("clear")
+    mpd.cmd(f'add "{seed}"')
+    mpd.cmd("play 0")
+    mpd.wait(lambda s: s["state"] == "play", what="seed playing")
+
+    mark = stack.watch.mark()
+    dsys.cmd("key", "play", "long")
+    assert stack.watch.wait("key", since=mark)["action"] == "favorite"
+    until(lambda: os.path.exists(fav_path) and seed in open(fav_path).read().splitlines(), "favorite saved via hold")
+
+    mark = stack.watch.mark()
+    dsys.cmd("key", "power", "double")
+    assert stack.watch.wait("key", since=mark)["action"] == "start_radio"
+    mpd.wait(lambda s: int(s.get("playlistlength", 0)) > 1, what="radio appended via power double-press")

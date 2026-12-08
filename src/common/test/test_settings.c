@@ -26,7 +26,8 @@ int main(void)
 	CHECK(!set_get_bool("ui.index"));
 	CHECK(set_get_enum("audio.filter") == 0);
 	CHECK(set_get("nope") == NULL);
-	CHECK(set_profile_int(false, "dac_off_s") == 0);
+	CHECK(set_profile_int(false, "dac_off_s") == 45);
+	CHECK(set_profile_int(true, "dac_off_s") == 0);
 	CHECK(set_put("power.battery", "saver") == 0);
 	CHECK(set_profile_int(false, "dac_off_s") == 60);
 	CHECK(set_profile_int(false, "wifi_idle_min") == 5);
@@ -72,6 +73,8 @@ int main(void)
 	CHECK(set_choice_index(set_lookup("ui.accent"), "auto") == 9);
 	CHECK(set_put("ui.cover_mode", "cd") == 0);
 	CHECK(set_put("ui.accent", "auto") == 0);
+	CHECK(!strcmp(set_get("keys.play.long.on"), "favorite"));
+	CHECK(!strcmp(set_get("keys.power.double.on"), "start_radio"));
 	CHECK(set_put("keys.power.double.on", "favorite") == 0);
 	CHECK(set_put("keys.power.double.off", "start_radio") == 0);
 	CHECK(!set_get_bool("play.autoplay_radio"));

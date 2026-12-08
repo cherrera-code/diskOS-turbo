@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import re
 import shlex
 import shutil
 import subprocess
+import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Literal
@@ -58,6 +60,179 @@ def find_cover_images(source_dir: Path) -> list[Path]:
             found.append(p)
             seen_dirs.add(p.parent)
     return found
+
+
+_EXFAT_ILLEGAL_RE = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+
+def sanitize_exfat_name(name: str) -> str:
+    """Replace exFAT-illegal filename characters while preserving Unicode text."""
+    cleaned = _EXFAT_ILLEGAL_RE.sub("_", name).rstrip(" .")
+    return cleaned or "_"
+
+
+def sanitize_exfat_tree(source_dir: Path, dry_run: bool = False) -> list[str]:
+    """Rename files and directories under source_dir to be exFAT-safe (bottom-up)."""
+    renamed: list[str] = []
+    paths = sorted(source_dir.rglob("*"), key=lambda p: len(p.parts), reverse=True)
+    for p in paths:
+        safe = sanitize_exfat_name(p.name)
+        if safe == p.name:
+            continue
+        target = p.with_name(safe)
+        if target.exists() and target != p:
+            stem = Path(safe).stem if p.is_file() else safe
+            suffix = Path(safe).suffix if p.is_file() else ""
+            idx = 1
+            while target.exists():
+                target = p.with_name(f"{stem}_{idx}{suffix}")
+                idx += 1
+        old_rel = str(p.relative_to(source_dir))
+        new_rel = str(target.relative_to(source_dir))
+        if not dry_run:
+            p.rename(target)
+        renamed.append(f"{old_rel} -> {new_rel}")
+    return renamed
+
+
+def normalize_albumartist(
+    source_dir: Path,
+    dry_run: bool = False,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+    which_fn: Callable[[str], str | None] = shutil.which,
+) -> list[str]:
+    """Fill blank/missing ALBUMARTIST tags on FLAC tracks from ARTIST via metaflac."""
+    exe = which_fn("metaflac")
+    if not exe:
+        return []
+    fixed: list[str] = []
+    for p in find_audio_files(source_dir):
+        if p.suffix.lower() != ".flac":
+            continue
+        probe = runner(
+            [exe, "--show-tag=ALBUMARTIST", "--show-tag=ARTIST", str(p)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if probe.returncode != 0:
+            continue
+        album_artist = ""
+        artist = ""
+        for line in probe.stdout.splitlines():
+            key, sep, val = line.partition("=")
+            if not sep:
+                continue
+            k = key.strip().upper()
+            v = val.strip()
+            if k == "ALBUMARTIST" and v:
+                album_artist = v
+            elif k == "ARTIST" and v and not artist:
+                artist = v
+        if album_artist or not artist:
+            continue
+        if not dry_run:
+            upd = runner(
+                [exe, "--remove-tag=ALBUMARTIST", f"--set-tag=ALBUMARTIST={artist}", str(p)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if upd.returncode != 0:
+                raise RuntimeError(f"metaflac ALBUMARTIST update failed for {p}: {upd.stderr.strip()}")
+        fixed.append(str(p.relative_to(source_dir)))
+    return fixed
+
+
+def _save_baseline_square_jpeg(src: Path, dest: Path, size: int = 500) -> Path:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with Image.open(src) as img:
+        sq = _center_square(img.convert("RGB")).resize((size, size), Image.Resampling.LANCZOS)
+        sq.save(dest, format="JPEG", quality=90, progressive=False, optimize=True)
+    return dest
+
+
+def _is_compliant_cover(path: Path, size: int) -> bool:
+    try:
+        with Image.open(path) as img:
+            return (
+                img.format == "JPEG"
+                and img.mode == "RGB"
+                and not img.info.get("progressive")
+                and img.size[0] == img.size[1]
+                and img.size[0] <= size
+            )
+    except OSError:
+        return False
+
+
+def extract_album_covers(
+    source_dir: Path,
+    size: int = 500,
+    dry_run: bool = False,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+    which_fn: Callable[[str], str | None] = shutil.which,
+) -> list[str]:
+    """Ensure each album folder has a fast baseline 500x500 RGB cover.jpg (extracting embedded art if absent)."""
+    extracted: list[str] = []
+    metaflac_exe = which_fn("metaflac")
+    ffmpeg_exe = which_fn("ffmpeg")
+    album_dirs = sorted({p.parent for p in find_audio_files(source_dir)})
+
+    for album_dir in album_dirs:
+        dest = album_dir / "cover.jpg"
+        existing = next(
+            (album_dir / name for name in COVER_NAMES if (album_dir / name).is_file()),
+            None,
+        )
+        if existing is None:
+            for cand in sorted(album_dir.iterdir()):
+                if cand.is_file() and cand.name.lower() in COVER_NAMES:
+                    existing = cand
+                    break
+
+        if existing is not None:
+            if existing == dest and _is_compliant_cover(dest, size):
+                continue
+            if not dry_run:
+                _save_baseline_square_jpeg(existing, dest, size=size)
+            extracted.append(str(dest.relative_to(source_dir)))
+            continue
+
+        tracks = [p for p in find_audio_files(album_dir) if p.parent == album_dir]
+        if not tracks:
+            continue
+        first = tracks[0]
+        if dry_run:
+            extracted.append(str(dest.relative_to(source_dir)))
+            continue
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp_art = Path(td) / "embedded"
+            got = False
+            if first.suffix.lower() == ".flac" and metaflac_exe:
+                proc = runner(
+                    [metaflac_exe, f"--export-picture-to={tmp_art}", str(first)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                got = proc.returncode == 0 and tmp_art.is_file() and tmp_art.stat().st_size > 0
+            if not got and ffmpeg_exe:
+                tmp_jpg = Path(td) / "embedded.jpg"
+                proc = runner(
+                    [ffmpeg_exe, "-y", "-i", str(first), "-an", "-vcodec", "mjpeg", "-frames:v", "1", str(tmp_jpg)],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if proc.returncode == 0 and tmp_jpg.is_file() and tmp_jpg.stat().st_size > 0:
+                    tmp_art = tmp_jpg
+                    got = True
+            if got:
+                _save_baseline_square_jpeg(tmp_art, dest, size=size)
+                extracted.append(str(dest.relative_to(source_dir)))
+    return extracted
 
 
 def check_rsgain() -> str | None:
@@ -164,8 +339,10 @@ def upload_usb(
     dry_run: bool = False,
     runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
 ) -> list[str]:
-    """Push files over USB serial console using scripts/disc-sh --push (SHA-256 checked)."""
-    files = find_audio_files(source_dir)
+    """Push audio files and cover.jpg over USB serial console using scripts/disc-sh --push."""
+    audio = find_audio_files(source_dir)
+    covers = [p for p in sorted(source_dir.rglob("cover.jpg")) if p.is_file()]
+    files = sorted({*audio, *covers})
     rel_files = [str(p.relative_to(source_dir)) for p in files]
     if dry_run or not files:
         return rel_files
@@ -201,6 +378,10 @@ def ingest_directory(
     target: DeviceTarget | None = None,
     transport: Literal["sftp", "usb", "dry-run"] = "dry-run",
     skip_replaygain: bool = False,
+    skip_exfat_sanitize: bool = False,
+    skip_albumartist: bool = False,
+    skip_cover_extract: bool = False,
+    cover_size: int = 500,
     do_prepare_covers: bool = False,
     cover_out_dir: Path | None = None,
     remote_subdir: str = "",
@@ -210,12 +391,24 @@ def ingest_directory(
     which_fn: Callable[[str], str | None] = shutil.which,
     mpd_factory: Callable[[DeviceTarget], DiscMpdClient] = DiscMpdClient,
 ) -> IngestResult:
-    """Run the full ingest pipeline: ReplayGain 2.0 -> cover prep -> upload -> MPD update."""
+    """Run the full ingest pipeline: exFAT sanitize -> ALBUMARTIST -> cover.jpg -> ReplayGain -> upload -> MPD update."""
     source_dir = Path(source_dir)
     if not source_dir.is_dir():
         raise FileNotFoundError(f"Source directory not found: {source_dir}")
     tgt = target or DeviceTarget()
     dry_run = transport == "dry-run"
+
+    sanitized: list[str] = []
+    if not skip_exfat_sanitize:
+        sanitized = sanitize_exfat_tree(source_dir, dry_run=dry_run)
+
+    aa_fixed: list[str] = []
+    if not skip_albumartist:
+        aa_fixed = normalize_albumartist(source_dir, dry_run=dry_run, runner=runner, which_fn=which_fn)
+
+    extracted: list[str] = []
+    if not skip_cover_extract:
+        extracted = extract_album_covers(source_dir, size=cover_size, dry_run=dry_run, runner=runner, which_fn=which_fn)
 
     audio_files = [str(p.relative_to(source_dir)) for p in find_audio_files(source_dir)]
 
@@ -247,6 +440,9 @@ def ingest_directory(
     return IngestResult(
         source_dir=str(source_dir),
         audio_files=audio_files,
+        sanitized_paths=sanitized,
+        albumartist_fixed=aa_fixed,
+        covers_extracted=extracted,
         replaygain_applied=rg_applied,
         replaygain_skipped_reason=rg_reason,
         covers_prepared=covers,

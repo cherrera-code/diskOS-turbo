@@ -43,6 +43,7 @@ hostname_from_mac() {
 wifi_start() {
 	rfkill unblock wifi
 	[ -s $WCONF ] || printf 'ctrl_interface=/run/wpa_supplicant\nupdate_config=1\n' > $WCONF
+	grep -q '^autoscan=' "$WCONF" || echo 'autoscan=exponential:3:300' >> "$WCONF"
 	ip link set wlan0 up
 	iw dev wlan0 set power_save on
 	hostname_from_mac
