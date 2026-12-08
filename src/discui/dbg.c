@@ -217,6 +217,7 @@ static void reply_state(struct lconn *c)
 	kv_int(&b, "safe", app.safe_mode);
 	kv_int(&b, "shutdown", app.sys.shutting_down);
 	kv_int(&b, "busy", !ui_idle());
+	kv_int(&b, "frames", (int)disp_frames());
 	kv_end(&b);
 	lc_puts(c, b.s);
 	kv_free(&b);

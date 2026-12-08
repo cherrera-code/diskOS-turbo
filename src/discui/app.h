@@ -122,6 +122,7 @@ int disp_rotation(void);
 void disp_set_active(bool on);
 bool disp_active(void);
 int disp_shot(const char *path);
+uint32_t disp_frames(void);
 
 void input_init(void);
 void input_inject(int x, int y, bool pressed);

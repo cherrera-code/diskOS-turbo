@@ -13,7 +13,7 @@
 
 enum { CM_NONE, CM_STATIC, CM_ROTATING, CM_VINYL, CM_CD };
 
-static lv_obj_t *lock, *ring, *scrim, *clock_lbl, *date_lbl, *bat_lbl, *song_lbl, *artist_lbl, *cover_box, *cover_img, *spindle_img, *hint;
+static lv_obj_t *lock, *ring, *clock_lbl, *date_lbl, *bat_lbl, *song_lbl, *artist_lbl, *cover_box, *cover_img, *spindle_img, *hint;
 static lv_timer_t *lock_anim;
 static int press_y, lock_angle;
 static bool lock_pressed;
@@ -32,23 +32,35 @@ static bool lock_should_spin(void)
 static void lock_anim_cb(lv_timer_t *t)
 {
 	int fps = set_get_int("ui.anim_fps");
+	int hz = fps > 0 ? fps : 30;
+	int step = 360 / hz;
 	(void)t;
 
 	if (!lock_should_spin())
 		return;
+	if (step < 1)
+		step = 1;
 	/* Smooth slow Discman spin (~36 deg/sec) */
-	lock_angle = (lock_angle + 360 / (fps > 0 ? fps : 15)) % 3600;
+	lock_angle = (lock_angle + step) % 3600;
 	lv_image_set_rotation(cover_img, lock_angle);
 }
 
 static void lock_update_anim(void)
 {
 	int fps = set_get_int("ui.anim_fps");
-	int hz = fps > 0 ? (fps > 15 ? 15 : fps) : 15;
+	int hz = fps > 0 ? fps : 30;
+	uint32_t period = (uint32_t)(1000 / hz);
+	bool spin = lock_should_spin();
 
-	if (lock_should_spin()) {
+	if (period < 1)
+		period = 1;
+	if (cover_img)
+		lv_image_set_antialias(cover_img, !spin);
+	if (spin) {
 		if (!lock_anim)
-			lock_anim = lv_timer_create(lock_anim_cb, 1000 / hz, NULL);
+			lock_anim = lv_timer_create(lock_anim_cb, period, NULL);
+		else
+			lv_timer_set_period(lock_anim, period);
 	} else if (lock_anim) {
 		lv_timer_delete(lock_anim);
 		lock_anim = NULL;
@@ -95,21 +107,25 @@ static void refresh(void)
 	lv_label_set_text(bat_lbl, buf);
 
 	lv_obj_set_hidden(cover_box, !show_cd);
-	lv_obj_set_hidden(scrim, !show_cd);
 	lv_obj_set_hidden(spindle_img, !show_cd);
 
 	if (show_cd) {
 		c = cover_current();
 		if (!c)
 			c = cover_placeholder();
-		lv_image_set_src(cover_img, c);
-		lv_image_set_pivot(cover_img, c->header.w / 2, c->header.h / 2);
-		lv_image_set_scale(cover_img, 256 * SCR_W / (c->header.w ? c->header.w : 360));
-		lv_obj_center(cover_img);
+		if (lv_image_get_src(cover_img) != c) {
+			lv_image_set_src(cover_img, c);
+			lv_image_set_pivot(cover_img, c->header.w / 2, c->header.h / 2);
+			lv_image_set_scale(cover_img, 256 * SCR_W / (c->header.w ? c->header.w : 360));
+			lv_obj_center(cover_img);
+		}
 
-		lv_image_set_src(spindle_img, cd_spindle());
-		lv_image_set_scale(spindle_img, 330);
-		lv_obj_center(spindle_img);
+		const lv_image_dsc_t *sp = cd_spindle();
+		if (lv_image_get_src(spindle_img) != sp) {
+			lv_image_set_src(spindle_img, sp);
+			lv_image_set_scale(spindle_img, 330);
+			lv_obj_center(spindle_img);
+		}
 
 		lv_obj_set_style_text_font(clock_lbl, app.font.m, 0);
 		lv_obj_align(clock_lbl, LV_ALIGN_TOP_MID, 0, 24);
@@ -119,7 +135,8 @@ static void refresh(void)
 
 		bool song = set_get_bool("lock.song");
 		lv_obj_set_hidden(song_lbl, !song);
-		lv_label_set_text(song_lbl, app.mpd.cur.title);
+		if (strcmp(lv_label_get_text(song_lbl), app.mpd.cur.title))
+			lv_label_set_text(song_lbl, app.mpd.cur.title);
 		lv_obj_align(song_lbl, LV_ALIGN_TOP_MID, 0, 282);
 	} else {
 		lv_obj_align(bat_lbl, LV_ALIGN_TOP_MID, 0, 28);
@@ -205,27 +222,17 @@ void lock_init(void)
 	lv_obj_add_event_cb(lock, touch, LV_EVENT_RELEASED, NULL);
 	lv_obj_add_event_cb(lock, touch, LV_EVENT_PRESS_LOST, NULL);
 
-	/* Full-screen 360x360 spinning CD cover */
+	/* Full-screen 360x360 spinning CD cover (clipped by physical round bezel) */
 	cover_box = lv_obj_create(lock);
 	lv_obj_remove_style_all(cover_box);
 	lv_obj_set_size(cover_box, SCR_W, SCR_H);
-	lv_obj_set_style_radius(cover_box, LV_RADIUS_CIRCLE, 0);
-	lv_obj_set_style_clip_corner(cover_box, true, 0);
+	lv_obj_set_style_clip_corner(cover_box, false, 0);
 	lv_obj_center(cover_box);
 	lv_obj_set_clickable(cover_box, false);
 	cover_img = lv_image_create(cover_box);
 	lv_obj_set_clickable(cover_img, false);
 	spindle_img = lv_image_create(lock);
 	lv_obj_set_clickable(spindle_img, false);
-
-	/* Subtle dark readability scrim over full-bleed art */
-	scrim = lv_obj_create(lock);
-	lv_obj_remove_style_all(scrim);
-	lv_obj_set_size(scrim, SCR_W, SCR_H);
-	lv_obj_set_style_bg_color(scrim, lv_color_hex(0x0a0b0e), 0);
-	lv_obj_set_style_bg_opa(scrim, LV_OPA_10, 0);
-	lv_obj_center(scrim);
-	lv_obj_set_clickable(scrim, false);
 
 	/* Outer 360 rim progress arc */
 	ring = lv_arc_create(lock);

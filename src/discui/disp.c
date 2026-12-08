@@ -25,6 +25,7 @@ static struct {
 static uint32_t *shadow;
 static bool active = true;
 static lv_display_t *display;
+static uint32_t frame_count;
 
 static void phys(int x, int y, int *px, int *py)
 {
@@ -82,6 +83,8 @@ static void flush_fb(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 			for (int32_t x = 0; x < w; x++)
 				dst[x] = s[w - 1 - x];
 		}
+		if (lv_display_flush_is_last(d))
+			frame_count++;
 		mark_first_frame(d);
 		lv_display_flush_ready(d);
 		return;
@@ -108,6 +111,8 @@ static void flush_fb(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 				*(uint16_t *)dst = s[x];
 		}
 	}
+	if (lv_display_flush_is_last(d))
+		frame_count++;
 	mark_first_frame(d);
 	lv_display_flush_ready(d);
 }
@@ -118,6 +123,8 @@ static void flush_mem(lv_display_t *d, const lv_area_t *a, uint8_t *px)
 
 	for (int32_t y = a->y1; y <= a->y2; y++, px += w * 4)
 		memcpy(shadow + y * SCR_W + a->x1, px, w * 4);
+	if (lv_display_flush_is_last(d))
+		frame_count++;
 	mark_first_frame(d);
 	lv_display_flush_ready(d);
 }
@@ -217,6 +224,11 @@ void disp_set_active(bool on)
 bool disp_active(void)
 {
 	return active;
+}
+
+uint32_t disp_frames(void)
+{
+	return frame_count;
 }
 
 static uint32_t pixel(int x, int y)

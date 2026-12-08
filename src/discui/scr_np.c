@@ -71,7 +71,8 @@ static bool animate(struct np *n)
 	char key[48];
 
 	snprintf(key, sizeof(key), "power.%s.anim", app.sys.profile[0] ? app.sys.profile : "balanced");
-	return !n->scrub && !n->pressed && (n->mode == CM_ROTATING || n->mode == CM_VINYL || n->mode == CM_CD) && app.mpd.state == PS_PLAY &&
+	return !n->scrub && !n->pressed && !app.sys.locked &&
+	       (n->mode == CM_ROTATING || n->mode == CM_VINYL || n->mode == CM_CD) && app.mpd.state == PS_PLAY &&
 	       app.sys.screen_on && lv_screen_active() == n->scr && !ui_modal_active() && set_get_bool(key);
 }
 
@@ -79,21 +80,34 @@ static void anim_cb(lv_timer_t *t)
 {
 	struct np *n = lv_timer_get_user_data(t);
 	int fps = set_get_int("ui.anim_fps");
+	int hz = fps > 0 ? fps : 10;
 	int per_s = n->mode == CM_VINYL ? 2000 : n->mode == CM_CD ? 600 : 300;
+	int step = per_s / hz;
 
 	if (!animate(n))
 		return;
-	n->angle = (n->angle + per_s / (fps > 0 ? fps : 10)) % 3600;
+	if (step < 1)
+		step = 1;
+	n->angle = (n->angle + step) % 3600;
 	lv_image_set_rotation(n->img, n->angle);
 }
 
 static void update_anim(struct np *n)
 {
 	int fps = set_get_int("ui.anim_fps");
+	int hz = fps > 0 ? fps : 10;
+	uint32_t period = (uint32_t)(1000 / hz);
+	bool spin = animate(n);
 
-	if (animate(n)) {
+	if (period < 1)
+		period = 1;
+	if (n->img)
+		lv_image_set_antialias(n->img, !spin);
+	if (spin) {
 		if (!n->anim)
-			n->anim = lv_timer_create(anim_cb, 1000 / (fps > 0 ? fps : 10), n);
+			n->anim = lv_timer_create(anim_cb, period, n);
+		else
+			lv_timer_set_period(n->anim, period);
 	} else if (n->anim) {
 		lv_timer_delete(n->anim);
 		n->anim = NULL;

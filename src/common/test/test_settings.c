@@ -82,6 +82,9 @@ int main(void)
 	CHECK(set_put("play.bookmark_min", "-5") == -2);
 	CHECK(set_put("play.bookmark_min", "30") == 0);
 	CHECK(set_get_int("play.bookmark_min") == 30);
+	CHECK(set_put("ui.anim_fps", "30") == 0);
+	CHECK(set_put("ui.anim_fps", "60") == 0);
+	CHECK(set_put("ui.anim_fps", "61") == -2);
 
 	f = fopen(path, "w");
 	fprintf(f, "eq.dac=my:Warm\n");
