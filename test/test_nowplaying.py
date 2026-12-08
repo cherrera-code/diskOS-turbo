@@ -1,5 +1,6 @@
 import os
 import re
+import time
 
 import pytest
 
@@ -29,15 +30,34 @@ def now_playing(ui, mpd, *uris, play=True):
 
 
 def buttons(ui):
-    return sorted((t for t in ui.targets() if t.kind == "button"), key=lambda t: (t.y > 250, t.y > 175, t.x))
+    return sorted((t for t in ui.targets() if t.kind == "button"), key=lambda t: (t.y, t.x))
+
+
+def show_hud(ui):
+    if not buttons(ui):
+        ui.tap(180, 180)
+        until(lambda: len(buttons(ui)) == 7, "HUD to open")
+    return buttons(ui)
+
+
+def queue_button(ui):
+    return next(t for t in show_hud(ui) if t.y < 145 and t.x < 160)
 
 
 def fav_button(ui):
-    return next(t for t in ui.targets() if t.kind == "button" and t.text in ("♡", "♥"))
+    return next(t for t in show_hud(ui) if t.text in ("♡", "♥"))
+
+
+def menu_button(ui):
+    return next(t for t in show_hud(ui) if t.y < 145 and t.x > 200)
 
 
 def transport(ui):
-    return [b for b in buttons(ui) if b.y > 250]
+    return sorted((b for b in show_hud(ui) if 150 <= b.y <= 210), key=lambda b: b.x)
+
+
+def cover_button(ui):
+    return next(t for t in show_hud(ui) if t.y > 220 and abs(t.x - 180) < 20)
 
 
 def tap(ui, t):
@@ -45,11 +65,11 @@ def tap(ui, t):
 
 
 def cover(ui):
-    return next(t for t in ui.targets() if t.kind == "obj" and abs(t.x - 180) < 10 and t.w > 80)
+    return next(t for t in ui.targets() if t.kind == "obj" and abs(t.x - 180) < 10 and abs(t.y - 180) < 10 and t.w > 80)
 
 
 def open_menu(ui):
-    tap(ui, buttons(ui)[1])
+    tap(ui, menu_button(ui))
     st = ui.state()
     assert (st["modalk"], st["modalt"]) == ("menu", "Now playing")
     return ui.rows().texts()
@@ -80,14 +100,34 @@ def lyric_line(ui, text):
 
 def test_buttons_layout(ui, mpd):
     now_playing(ui, mpd, LONG)
-    queue, menu_btn = buttons(ui)[:2]
-    assert queue.x < 100 < 260 < menu_btn.x
-    fav = fav_button(ui)
-    assert fav.x > 260 and menu_btn.y < fav.y < 240
+    assert buttons(ui) == []
+    c = cover(ui)
+    assert abs(c.x - 180) <= 2 and abs(c.y - 180) <= 2
+    assert (c.w, c.h) == (196, 196)
+    show_hud(ui)
+    queue, fav, menu_btn = queue_button(ui), fav_button(ui), menu_button(ui)
+    assert queue.x < fav.x < menu_btn.x
+    assert abs(fav.x - 180) <= 2
     prev, play, nxt = transport(ui)
     assert prev.x < play.x < nxt.x
+    assert abs(play.x - 180) <= 2
     assert play.w > prev.w == nxt.w
-    assert all(280 < b.y < 340 for b in (prev, play, nxt))
+    cov_btn = cover_button(ui)
+    assert abs(cov_btn.x - 180) <= 2
+    ui.tap(115, 245)
+    until(lambda: buttons(ui) == [], "HUD to close on backdrop tap")
+
+
+def test_hud_auto_hides_after_4s(ui, mpd):
+    now_playing(ui, mpd, LONG)
+    assert buttons(ui) == []
+    t0 = time.monotonic()
+    assert len(show_hud(ui)) == 7
+    until(lambda: buttons(ui) == [], "HUD to auto-hide after 4s", timeout=8.0)
+    elapsed = time.monotonic() - t0
+    assert 3.2 <= elapsed <= 7.5
+    c = cover(ui)
+    assert abs(c.x - 180) <= 2 and abs(c.y - 180) <= 2
 
 
 def test_favorite_heart_toggles_and_persists(stack, ui, mpd):
@@ -105,25 +145,24 @@ def test_favorite_heart_toggles_and_persists(stack, ui, mpd):
 
 def test_transport_buttons_drive_mpd(ui, mpd):
     now_playing(ui, mpd, LONG, LONG, LONG, play=False)
-    prev, play, nxt = transport(ui)
-    tap(ui, play)
+    tap(ui, transport(ui)[1])
     mpd.wait(lambda s: s["state"] == "play" and s["song"] == "0", what="playing song 0")
-    tap(ui, nxt)
+    tap(ui, transport(ui)[2])
     mpd.wait(lambda s: s["song"] == "1", what="next song")
-    tap(ui, nxt)
+    tap(ui, transport(ui)[2])
     mpd.wait(lambda s: s["song"] == "2", what="next song")
-    tap(ui, prev)
+    tap(ui, transport(ui)[0])
     mpd.wait(lambda s: s["song"] == "1", what="previous song")
-    tap(ui, play)
+    tap(ui, transport(ui)[1])
     mpd.wait(lambda s: s["state"] == "pause", what="paused")
     assert ui.wait(lambda s: s["state"] == PAUSE)["pos"] == 1
-    tap(ui, play)
+    tap(ui, transport(ui)[1])
     mpd.wait(lambda s: s["state"] == "play" and s["song"] == "1", what="resumed")
 
 
 def test_queue_button_opens_queue(ui, mpd):
     now_playing(ui, mpd, LONG)
-    tap(ui, buttons(ui)[0])
+    tap(ui, queue_button(ui))
     assert ui.state()["nav"] == "home>nowplaying>queue"
     assert [r.text for r in ui.rows().items if not r.header] == ["Long Song"]
 
@@ -291,7 +330,7 @@ def test_menu_sleep_timer(stack, ui, mpd, dsys):
 def test_cover_tap_opens_overlay_and_tap_closes(ui, mpd):
     now_playing(ui, mpd, DAWN)
     ui.wait(lambda s: s["cover"] == 1 and s["lyrics"] == 3, what="cover and lyrics")
-    tap(ui, cover(ui))
+    tap(ui, cover_button(ui))
     st = ui.state()
     assert (st["modalk"], st["cvpage"]) == ("custom", 0)
     ui.tap(180, 180)
@@ -302,7 +341,7 @@ def test_cover_tap_opens_overlay_and_tap_closes(ui, mpd):
 def test_overlay_swipe_switches_cover_and_lyrics(ui, mpd):
     now_playing(ui, mpd, DAWN)
     ui.wait(lambda s: s["cover"] == 1 and s["lyrics"] == 3, what="cover and lyrics")
-    tap(ui, cover(ui))
+    tap(ui, cover_button(ui))
     assert ui.state()["cvpage"] == 0
     ui.swipe(300, 180, 60, 180)
     assert ui.state()["cvpage"] == 1
@@ -317,18 +356,19 @@ def test_cover_tap_without_cover_or_lyrics_does_nothing(ui, mpd):
     now_playing(ui, mpd, LONG)
     st = ui.wait(lambda s: s["lyrics"] == -1, what="lyrics lookup done")
     assert st["cover"] == 0
-    tap(ui, cover(ui))
+    tap(ui, cover_button(ui))
     assert ui.state()["modal"] == 0
+    assert buttons(ui) == []
 
 
 def test_rotate_on_cover_seeks(ui, mpd):
     now_playing(ui, mpd, LONG)
     mpd.wait(lambda s: float(s.get("elapsed", 0)) > 0.2, what="playback started")
-    ui.rotate(180, 150, 60, -90, 90)
+    ui.rotate(180, 180, 60, -90, 90)
     ahead = float(mpd.wait(lambda s: float(s["elapsed"]) > 20, what="seek forward")["elapsed"])
     assert 25 <= ahead <= 39.5
     assert ui.wait(lambda s: s["elapsed"] >= 25000)["elapsed"] <= 40000
-    ui.rotate(180, 150, 60, 90, -90)
+    ui.rotate(180, 180, 60, 90, -90)
     back = float(mpd.wait(lambda s: float(s["elapsed"]) < ahead - 15, what="seek back")["elapsed"])
     assert back <= 12
     assert ui.state()["title"] == "Long Song"

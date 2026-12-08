@@ -141,7 +141,7 @@ kill "$silentpid"
 wait "$silentpid" 2>/dev/null || true
 rm -f "$R/mpd.sock"
 mpd "$W/mpd.conf" 2>/dev/null
-mpdup() { printf 'state\n' | socat -t3 - "UNIX-CONNECT:$R/discui.sock" | grep -o ' mpd=[01]' | cut -d= -f2; }
+mpdup() { printf 'state\n' | socat -t3 - "UNIX-CONNECT:$R/discui.sock" 2>/dev/null | grep -o ' mpd=[01]' | cut -d= -f2; }
 i=0
 while [ "$(mpdup)" != 1 ] && [ $i -lt 30 ]; do
 	sleep 0.1
@@ -159,13 +159,13 @@ tone R/s3/1.flac
 start_ui() {
 	[ -n "$uipid" ] && kill "$uipid" && wait "$uipid" 2>/dev/null || true
 	printf '%s\n' "$@" > "$W/data/settings"
-	rm -f "$R/discui.starts"
+	rm -f "$R/discui.starts" "$R/discui.sock"
 	DISC_RUN_DIR=$R DISC_DATA_DIR=$W/data DISC_MUSIC_ROOT=$M DISCUI_ROTATE=0 ASAN_OPTIONS=detect_leaks=0 \
 		"$UI" --host >> "$W/discui.log" 2>&1 &
 	uipid=$!
 	i=0
-	while [ ! -S "$R/discui.sock" ] && [ $i -lt 40 ]; do
-		sleep 0.25
+	while [ "$(mpdup)" != 1 ] && [ $i -lt 100 ]; do
+		sleep 0.1
 		i=$((i + 1))
 	done
 	sleep 1
