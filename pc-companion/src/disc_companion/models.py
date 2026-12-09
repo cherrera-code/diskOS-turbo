@@ -123,13 +123,28 @@ class IngestResult(BaseModel):
     audio_files: list[str] = Field(default_factory=list)
     sanitized_paths: list[str] = Field(default_factory=list)
     albumartist_fixed: list[str] = Field(default_factory=list)
+    metadata_normalized: list[str] = Field(default_factory=list)
+    organized_paths: list[str] = Field(default_factory=list)
     covers_extracted: list[str] = Field(default_factory=list)
+    lyrics_fetched: list[str] = Field(default_factory=list)
     replaygain_applied: bool = False
     replaygain_skipped_reason: str | None = None
     covers_prepared: list[str] = Field(default_factory=list)
     uploaded_files: list[str] = Field(default_factory=list)
     transport: Literal["sftp", "usb", "dry-run"] = "dry-run"
     mpd_update_job: str | None = None
+
+
+class LyricsResult(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    source_dir: str
+    fetched: list[str] = Field(default_factory=list)
+    skipped_existing: list[str] = Field(default_factory=list)
+    skipped_instrumental: list[str] = Field(default_factory=list)
+    not_found: list[str] = Field(default_factory=list)
+    errors: list[str] = Field(default_factory=list)
+    dry_run: bool = False
 
 
 class AutoEqPreset(BaseModel):

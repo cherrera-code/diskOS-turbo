@@ -13,6 +13,8 @@ from disc_companion.ingest import (
     make_circular_cover,
     make_square_cover,
     normalize_albumartist,
+    normalize_metadata,
+    organize_canonical_tree,
     run_replaygain,
     sanitize_exfat_name,
     sanitize_exfat_tree,
@@ -194,3 +196,55 @@ def test_extract_album_covers_embedded_and_resize(tmp_path: Path):
             assert im.size == (500, 500)
             assert im.mode == "RGB"
             assert not im.info.get("progressive")
+
+
+def test_normalize_metadata_breaks_hardlinks_and_organizes_tree(tmp_path: Path):
+    src = tmp_path / "src"
+    seed = tmp_path / "seed"
+    out = tmp_path / "clean"
+    src.mkdir()
+    seed.mkdir()
+
+    seed_flac = seed / "01. Dawn.flac"
+    seed_flac.write_bytes(b"fLaC-seed")
+    src_flac = src / "01. Dawn.flac"
+    src_flac.hardlink_to(seed_flac)
+    assert src_flac.stat().st_nlink == 2
+
+    Image.new("RGB", (400, 400), (80, 90, 100)).save(src / "cover.jpg", format="JPEG")
+    (src / "01. Dawn.lrc").write_text("[00:01.00] Dawn\n", encoding="utf-8")
+
+    cmds: list[list[str]] = []
+
+    def fake_metaflac(cmd, **_kwargs):
+        if any(a.startswith("--show-tag=") for a in cmd):
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                stdout="ARTIST=LiSA\nALBUMARTIST=\nALBUM=LANDER\nGENRE=JPop\nDATE=2022.11.16\n",
+                stderr="",
+            )
+        cmds.append(list(cmd))
+        return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+
+    updated = normalize_metadata(
+        src,
+        runner=fake_metaflac,
+        which_fn=lambda n: "/usr/bin/metaflac" if n == "metaflac" else None,
+    )
+    assert updated == ["01. Dawn.flac"]
+    assert src_flac.stat().st_nlink == 1
+    assert seed_flac.stat().st_nlink == 1
+    assert any("--set-tag=GENRE=J-Pop" in c for c in cmds)
+    assert any("--set-tag=DATE=2022-11-16" in c for c in cmds)
+
+    org = organize_canonical_tree(
+        src,
+        out,
+        runner=fake_metaflac,
+        which_fn=lambda n: "/usr/bin/metaflac" if n == "metaflac" else None,
+    )
+    assert org == ["LiSA/2022 - LANDER/01. Dawn.flac"]
+    assert (out / "LiSA" / "2022 - LANDER" / "01. Dawn.flac").is_file()
+    assert (out / "LiSA" / "2022 - LANDER" / "01. Dawn.lrc").is_file()
+    assert (out / "LiSA" / "2022 - LANDER" / "cover.jpg").is_file()

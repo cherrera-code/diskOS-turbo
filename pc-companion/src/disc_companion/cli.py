@@ -11,6 +11,7 @@ from pathlib import Path
 
 from .autoeq import deploy_autoeq
 from .ingest import ingest_directory
+from .lyrics import fetch_lyrics_for_directory
 from .mixes import (
     generate_mixes,
     load_favorites_txt,
@@ -55,6 +56,8 @@ def build_parser() -> argparse.ArgumentParser:
     sp_ing.add_argument("--cover-size", type=int, default=500, help="Target cover.jpg square size (default 500)")
     sp_ing.add_argument("--prepare-covers", action="store_true", help="Generate 360x360 and 172x172 circular covers")
     sp_ing.add_argument("--cover-out-dir", type=Path, default=None, help="Output directory for prepared covers")
+    sp_ing.add_argument("--organize-to", type=Path, default=None, help="Copy into canonical <AlbumArtist>/<Year> - <Album>/ dir")
+    sp_ing.add_argument("--fetch-lyrics", action="store_true", help="Fetch UTF-8 .lrc sidecars from LRCLIB")
     sp_ing.add_argument("--remote-subdir", default="", help="Optional subdirectory under /media/sd")
     sp_ing.add_argument("--no-update", action="store_true", help="Skip triggering MPD database update")
 
@@ -88,6 +91,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp_eq.add_argument("--custom", type=Path, default=None, help="Optional custom EqualizerAPO .txt preset file")
     sp_eq.add_argument("--apply-baseline", action="store_true", help="Set audio.dre=0 and play.replaygain=auto")
     sp_eq.add_argument("--gain", choices=["iem", "low", "high"], default=None, help="Set audio.gain on DISC")
+
+    sp_lyr = sub.add_parser("lyrics", help="Fetch synced/plain .lrc lyrics sidecars from LRCLIB")
+    sp_lyr.add_argument("source_dir", type=Path, help="Local directory of audio files")
+    sp_lyr.add_argument("--dry-run", action="store_true", help="Preview matches without writing .lrc files")
+    sp_lyr.add_argument("--overwrite", action="store_true", help="Overwrite existing .lrc files")
+    sp_lyr.add_argument("--synced-only", action="store_true", help="Skip plainLyrics-only results")
+    sp_lyr.add_argument("--delay", type=float, default=0.35, help="Sequential request throttle in seconds (default 0.35)")
 
     return p
 
@@ -139,6 +149,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             cover_size=args.cover_size,
             do_prepare_covers=args.prepare_covers,
             cover_out_dir=args.cover_out_dir,
+            organize_to=args.organize_to,
+            fetch_lyrics=args.fetch_lyrics,
             remote_subdir=args.remote_subdir,
             trigger_mpd_update=not args.no_update,
         )
@@ -230,6 +242,17 @@ def main(argv: Sequence[str] | None = None) -> int:
             custom_file=args.custom,
             apply_baseline=args.apply_baseline,
             gain=args.gain,
+        )
+        print(res.model_dump_json(indent=2))
+        return 0
+
+    if args.command == "lyrics":
+        res = fetch_lyrics_for_directory(
+            args.source_dir,
+            dry_run=args.dry_run,
+            overwrite=args.overwrite,
+            synced_only=args.synced_only,
+            delay_s=args.delay,
         )
         print(res.model_dump_json(indent=2))
         return 0

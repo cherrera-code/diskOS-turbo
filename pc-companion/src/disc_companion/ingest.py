@@ -95,6 +95,166 @@ def sanitize_exfat_tree(source_dir: Path, dry_run: bool = False) -> list[str]:
     return renamed
 
 
+_GENRE_CANONICAL: dict[str, str] = {
+    "jpop": "J-Pop",
+    "j-pop": "J-Pop",
+    "j pop": "J-Pop",
+    "jrock": "J-Rock",
+    "j-rock": "J-Rock",
+    "j rock": "J-Rock",
+    "hiphop/rap": "Hip-Hop/Rap",
+    "hip-hop/rap": "Hip-Hop/Rap",
+    "vtuber": "VTuber",
+}
+_DATE_DOT_RE = re.compile(r"^(\d{4})[./-](\d{2})[./-](\d{2})$")
+
+
+def normalize_genre_value(genre: str) -> str:
+    cleaned = genre.strip()
+    return _GENRE_CANONICAL.get(cleaned.lower(), cleaned)
+
+
+def normalize_date_value(date_str: str) -> str:
+    cleaned = date_str.strip()
+    m = _DATE_DOT_RE.match(cleaned)
+    if m:
+        return f"{m.group(1)}-{m.group(2)}-{m.group(3)}"
+    if len(cleaned) >= 4 and cleaned[:4].isdigit() and (len(cleaned) == 4 or cleaned[4] in "-./"):
+        if len(cleaned) >= 10 and cleaned[4] in "-./" and cleaned[7] in "-./":
+            return f"{cleaned[:4]}-{cleaned[5:7]}-{cleaned[8:10]}"
+        return cleaned[:4]
+    return cleaned
+
+
+def _copy_if_hardlinked(path: Path) -> None:
+    """Break hardlinks (st_nlink > 1) by replacing with an independent file copy before tag mutation."""
+    try:
+        if path.stat().st_nlink > 1:
+            tmp = path.with_name(f".tmp_{path.name}")
+            shutil.copy2(path, tmp)
+            tmp.replace(path)
+    except OSError:
+        pass
+
+
+def normalize_metadata(
+    source_dir: Path,
+    dry_run: bool = False,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+    which_fn: Callable[[str], str | None] = shutil.which,
+) -> list[str]:
+    """Normalize ALBUMARTIST, GENRE, and ISO DATE tags across FLAC files without mutating hardlinks."""
+    exe = which_fn("metaflac")
+    if not exe:
+        return []
+    updated: list[str] = []
+    for p in find_audio_files(source_dir):
+        if p.suffix.lower() != ".flac":
+            continue
+        probe = runner(
+            [
+                exe,
+                "--show-tag=ALBUMARTIST",
+                "--show-tag=ARTIST",
+                "--show-tag=GENRE",
+                "--show-tag=DATE",
+                str(p),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if probe.returncode != 0:
+            continue
+        tags: dict[str, str] = {}
+        for line in probe.stdout.splitlines():
+            key, sep, val = line.partition("=")
+            if not sep:
+                continue
+            k = key.strip().upper()
+            v = val.strip()
+            if v and k not in tags:
+                tags[k] = v
+
+        args: list[str] = []
+        if not tags.get("ALBUMARTIST") and tags.get("ARTIST"):
+            args.extend(["--remove-tag=ALBUMARTIST", f"--set-tag=ALBUMARTIST={tags['ARTIST']}"])
+        if tags.get("GENRE"):
+            norm_genre = normalize_genre_value(tags["GENRE"])
+            if norm_genre != tags["GENRE"]:
+                args.extend(["--remove-tag=GENRE", f"--set-tag=GENRE={norm_genre}"])
+        if tags.get("DATE"):
+            norm_date = normalize_date_value(tags["DATE"])
+            if norm_date != tags["DATE"]:
+                args.extend(["--remove-tag=DATE", f"--set-tag=DATE={norm_date}"])
+
+        if not args:
+            continue
+        if not dry_run:
+            _copy_if_hardlinked(p)
+            upd = runner([exe, *args, str(p)], capture_output=True, text=True, check=False)
+            if upd.returncode != 0:
+                raise RuntimeError(f"metaflac metadata update failed for {p}: {upd.stderr.strip()}")
+        updated.append(str(p.relative_to(source_dir)))
+    return updated
+
+
+def organize_canonical_tree(
+    source_dir: Path,
+    dest_dir: Path,
+    dry_run: bool = False,
+    runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
+    which_fn: Callable[[str], str | None] = shutil.which,
+) -> list[str]:
+    """Copy audio, cover.jpg, and .lrc sidecars into <dest_dir>/<AlbumArtist>/<Year> - <Album>/ safely."""
+    root = Path(source_dir)
+    dest_root = Path(dest_dir)
+    exe = which_fn("metaflac")
+    organized: list[str] = []
+    copied_extras: set[Path] = set()
+
+    for audio in find_audio_files(root):
+        album_artist = ""
+        album = ""
+        year = ""
+        if audio.suffix.lower() == ".flac" and exe:
+            probe = runner(
+                [exe, "--show-tag=ALBUMARTIST", "--show-tag=ARTIST", "--show-tag=ALBUM", "--show-tag=DATE", str(audio)],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if probe.returncode == 0:
+                tags: dict[str, str] = {}
+                for ln in probe.stdout.splitlines():
+                    k, sep, v = ln.partition("=")
+                    if sep and v.strip() and k.strip().upper() not in tags:
+                        tags[k.strip().upper()] = v.strip()
+                album_artist = tags.get("ALBUMARTIST") or tags.get("ARTIST") or ""
+                album = tags.get("ALBUM") or ""
+                date_val = tags.get("DATE") or ""
+                year = date_val[:4] if len(date_val) >= 4 and date_val[:4].isdigit() else ""
+
+        album_artist = sanitize_exfat_name(album_artist or "Unknown Artist")
+        album = sanitize_exfat_name(album or audio.parent.name or "Unknown Album")
+        album_dir_name = f"{year} - {album}" if year else album
+        target_dir = dest_root / album_artist / sanitize_exfat_name(album_dir_name)
+        target_audio = target_dir / sanitize_exfat_name(audio.name)
+        rel_out = str(target_audio.relative_to(dest_root))
+        if not dry_run:
+            target_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(audio, target_audio)
+            lrc = audio.with_suffix(".lrc")
+            if lrc.is_file():
+                shutil.copy2(lrc, target_audio.with_suffix(".lrc"))
+            cover = audio.parent / "cover.jpg"
+            if cover.is_file() and target_dir / "cover.jpg" not in copied_extras:
+                shutil.copy2(cover, target_dir / "cover.jpg")
+                copied_extras.add(target_dir / "cover.jpg")
+        organized.append(rel_out)
+    return organized
+
+
 def normalize_albumartist(
     source_dir: Path,
     dry_run: bool = False,
@@ -309,9 +469,11 @@ def upload_sftp(
     which_fn: Callable[[str], str | None] = shutil.which,
 ) -> list[str]:
     """Upload a music directory over SSH (rsync preferred, scp fallback) to /media/sd."""
-    files = find_audio_files(source_dir)
+    audio = find_audio_files(source_dir)
+    lrcs = [p for p in sorted(source_dir.rglob("*.lrc")) if p.is_file()]
+    files = sorted({*audio, *lrcs})
     rel_files = [str(p.relative_to(source_dir)) for p in files]
-    if dry_run or not files:
+    if dry_run or not audio:
         return rel_files
 
     remote_base = target.remote_music_dir.rstrip("/")
@@ -339,10 +501,11 @@ def upload_usb(
     dry_run: bool = False,
     runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
 ) -> list[str]:
-    """Push audio files and cover.jpg over USB serial console using scripts/disc-sh --push."""
+    """Push audio files, cover.jpg, and .lrc sidecars over USB serial console using scripts/disc-sh --push."""
     audio = find_audio_files(source_dir)
     covers = [p for p in sorted(source_dir.rglob("cover.jpg")) if p.is_file()]
-    files = sorted({*audio, *covers})
+    lrcs = [p for p in sorted(source_dir.rglob("*.lrc")) if p.is_file()]
+    files = sorted({*audio, *covers, *lrcs})
     rel_files = [str(p.relative_to(source_dir)) for p in files]
     if dry_run or not files:
         return rel_files
@@ -384,6 +547,8 @@ def ingest_directory(
     cover_size: int = 500,
     do_prepare_covers: bool = False,
     cover_out_dir: Path | None = None,
+    organize_to: Path | None = None,
+    fetch_lyrics: bool = False,
     remote_subdir: str = "",
     trigger_mpd_update: bool = True,
     disc_sh_path: Path | None = None,
@@ -391,58 +556,77 @@ def ingest_directory(
     which_fn: Callable[[str], str | None] = shutil.which,
     mpd_factory: Callable[[DeviceTarget], DiscMpdClient] = DiscMpdClient,
 ) -> IngestResult:
-    """Run the full ingest pipeline: exFAT sanitize -> ALBUMARTIST -> cover.jpg -> ReplayGain -> upload -> MPD update."""
+    """Run the full ingest pipeline: organize -> exFAT sanitize -> metadata -> cover.jpg -> lyrics -> ReplayGain -> upload -> MPD update."""
     source_dir = Path(source_dir)
     if not source_dir.is_dir():
         raise FileNotFoundError(f"Source directory not found: {source_dir}")
     tgt = target or DeviceTarget()
     dry_run = transport == "dry-run"
 
+    work_dir = source_dir
+    organized: list[str] = []
+    if organize_to is not None:
+        organized = organize_canonical_tree(source_dir, organize_to, dry_run=dry_run, runner=runner, which_fn=which_fn)
+        if not dry_run:
+            work_dir = Path(organize_to)
+
     sanitized: list[str] = []
     if not skip_exfat_sanitize:
-        sanitized = sanitize_exfat_tree(source_dir, dry_run=dry_run)
+        sanitized = sanitize_exfat_tree(work_dir, dry_run=dry_run)
 
     aa_fixed: list[str] = []
+    meta_norm: list[str] = []
     if not skip_albumartist:
-        aa_fixed = normalize_albumartist(source_dir, dry_run=dry_run, runner=runner, which_fn=which_fn)
+        aa_fixed = normalize_albumartist(work_dir, dry_run=dry_run, runner=runner, which_fn=which_fn)
+        meta_norm = normalize_metadata(work_dir, dry_run=dry_run, runner=runner, which_fn=which_fn)
 
     extracted: list[str] = []
     if not skip_cover_extract:
-        extracted = extract_album_covers(source_dir, size=cover_size, dry_run=dry_run, runner=runner, which_fn=which_fn)
+        extracted = extract_album_covers(work_dir, size=cover_size, dry_run=dry_run, runner=runner, which_fn=which_fn)
 
-    audio_files = [str(p.relative_to(source_dir)) for p in find_audio_files(source_dir)]
+    lyrics_fetched: list[str] = []
+    if fetch_lyrics:
+        from .lyrics import fetch_lyrics_for_directory
+
+        lyr_res = fetch_lyrics_for_directory(work_dir, dry_run=dry_run, runner=runner, which_fn=which_fn)
+        lyrics_fetched = lyr_res.fetched
+
+    audio_files = [str(p.relative_to(work_dir)) for p in find_audio_files(work_dir)]
 
     rg_applied = False
     rg_reason: str | None = None
     if skip_replaygain:
         rg_reason = "skipped by user"
     else:
-        rg_applied, rg_reason = run_replaygain(source_dir, dry_run=dry_run, runner=runner, which_fn=which_fn)
+        rg_applied, rg_reason = run_replaygain(work_dir, dry_run=dry_run, runner=runner, which_fn=which_fn)
 
     covers: list[str] = []
     if do_prepare_covers:
-        covers = [str(p) for p in prepare_covers(source_dir, out_dir=cover_out_dir)]
+        covers = [str(p) for p in prepare_covers(work_dir, out_dir=cover_out_dir)]
 
     if transport == "sftp":
-        uploaded = upload_sftp(source_dir, tgt, remote_subdir=remote_subdir, dry_run=False, runner=runner, which_fn=which_fn)
+        uploaded = upload_sftp(work_dir, tgt, remote_subdir=remote_subdir, dry_run=False, runner=runner, which_fn=which_fn)
     elif transport == "usb":
         sh_path = disc_sh_path or default_disc_sh_path()
-        uploaded = upload_usb(source_dir, tgt, disc_sh_path=sh_path, remote_subdir=remote_subdir, dry_run=False, runner=runner)
+        uploaded = upload_usb(work_dir, tgt, disc_sh_path=sh_path, remote_subdir=remote_subdir, dry_run=False, runner=runner)
     else:
         uploaded = []
 
     update_job: str | None = None
     if trigger_mpd_update and not dry_run:
-        sub = f"{remote_subdir.strip('/')}/{source_dir.name}".strip("/")
+        sub = f"{remote_subdir.strip('/')}/{work_dir.name}".strip("/")
         with mpd_factory(tgt) as mpd:
             update_job = mpd.trigger_update(sub)
 
     return IngestResult(
-        source_dir=str(source_dir),
+        source_dir=str(work_dir),
         audio_files=audio_files,
         sanitized_paths=sanitized,
         albumartist_fixed=aa_fixed,
+        metadata_normalized=meta_norm,
+        organized_paths=organized,
         covers_extracted=extracted,
+        lyrics_fetched=lyrics_fetched,
         replaygain_applied=rg_applied,
         replaygain_skipped_reason=rg_reason,
         covers_prepared=covers,
