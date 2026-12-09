@@ -74,13 +74,37 @@ static int load(const char *id, struct eq_preset *p)
 
 void eq_apply(void)
 {
+	bool bypass = set_get_bool("eq.bypass");
+	int bass = set_get_int("eq.bass_db");
+	int treble = set_get_int("eq.treble_db");
+
 	for (int i = 0; i < (int)G_N_ELEMENTS(outputs); i++) {
 		const char *id = resolve(outputs[i]);
 		char file[16], text[4096] = "";
 		struct eq_preset p;
+		bool have = false;
 
-		if (id && id[0] && !load(id, &p) && eq_format(&p, text, sizeof(text)) < 0)
-			text[0] = 0;
+		if (!bypass) {
+			if (id && id[0] && !load(id, &p))
+				have = true;
+			else if (bass || treble)
+				eq_preset_init(&p);
+			if (have || bass || treble) {
+				if (bass && p.nparam < EQ_MAX_PARAM)
+					p.param[p.nparam++] = (struct eq_filter){ .type = EQ_LSC, .on = true, .fc = 105.0,
+										  .gain = (double)bass, .q = 0.707 };
+				if (treble && p.nparam < EQ_MAX_PARAM)
+					p.param[p.nparam++] = (struct eq_filter){ .type = EQ_HSC, .on = true, .fc = 8000.0,
+										  .gain = (double)treble, .q = 0.707 };
+				if (!p.auto_preamp && (bass > 0 || treble > 0)) {
+					double boost = bass > treble ? (double)bass : (double)treble;
+					if (boost > 0)
+						p.preamp -= boost;
+				}
+				if (eq_format(&p, text, sizeof(text)) < 0)
+					text[0] = 0;
+			}
+		}
 		if (written[i] && !strcmp(written[i], text))
 			continue;
 		snprintf(file, sizeof(file), "eq.%s", outputs[i]);

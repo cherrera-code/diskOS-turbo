@@ -119,7 +119,10 @@ static int dac_volume(int v)
 
 int vol_att_cdb(int pct)
 {
-	return (100 - clamp(pct, 0, 100) * set_get_int("audio.vol_max") / 100) * set_get_int("audio.dac_range");
+	const char *g = set_get("audio.gain");
+	int offset = g && !strcmp(g, "iem") ? 1000 : g && !strcmp(g, "low") ? 600 : 0;
+
+	return (100 - clamp(pct, 0, 100) * set_get_int("audio.vol_max") / 100) * set_get_int("audio.dac_range") + offset;
 }
 
 static int pct_to_reg(int pct)

@@ -14,7 +14,8 @@ SD_LINES = ["Preamp: -6.2 dB", "Filter 1: ON LSC Fc 105 Hz Gain 5.5 dB Q 0.7",
             "Filter 2: ON PK Fc 2000 Hz Gain -3.1 dB Q 1.4", "Filter 3: ON HSC Fc 10000 Hz Gain 2 dB Q 0.7"]
 MINE = "# discfw: preamp auto\nPreamp: 0 dB\nFilter 1: ON PK Fc 1000 Hz Gain 3 dB Q 1\n"
 J35, J44 = "Headphones 3.5 mm", "Headphones 4.4 mm"
-OUTPUTS = [J35, J44, "S/PDIF", "USB DAC", "Bluetooth default", "Fake headset", "Remember per headset", "Presets"]
+OUTPUTS = [J35, J44, "S/PDIF", "USB DAC", "Bluetooth default", "Fake headset", "Remember per headset",
+           "EQ bypass (A/B)", "Bass tilt", "Treble tilt", "Presets"]
 OUT_KEYS = {J35: ("jack35", "dac"), J44: ("jack44", "dac"), "S/PDIF": ("spdif", "spdif"), "USB DAC": ("usb", "usb"),
             "Bluetooth default": ("bt", "bt")}
 MAC = "00:11:22:33:44:55"
@@ -231,7 +232,8 @@ def test_remember_per_headset_toggle(stack, ui, dsys):
     ui.tapt("Remember per headset")
     stack.watch.wait("set", lambda kv: kv["key"] == "eq.bt_per_device", since=mark)
     assert dsys.get("eq.bt_per_device") == "0"
-    until(lambda: ui.rows().texts() == [J35, J44, "S/PDIF", "USB DAC", "Bluetooth", "Remember per headset", "Presets"],
+    until(lambda: ui.rows().texts() == [J35, J44, "S/PDIF", "USB DAC", "Bluetooth", "Remember per headset",
+                                        "EQ bypass (A/B)", "Bass tilt", "Treble tilt", "Presets"],
           what="list without the headset row")
     assert row(ui, "Remember per headset").sub == "Off"
 
@@ -474,3 +476,34 @@ def test_filter_hold_menu_turns_on(stack, ui):
     ui.tapt("Turn on")
     assert ui.rows()[0].right == ""
     wait_text(preset(stack, "Mine"), "Filter 1: ON PK Fc 1000 Hz Gain 3 dB Q 1\n")
+
+
+@pytest.mark.stack(settings={"eq.jack35": SD_ID})
+def test_eq_bypass_and_tone_tilt(stack, ui, dsys):
+    path = os.path.join(stack.run, "eq.dac")
+    wait_text(path, *SD_LINES)
+    ui.goto("eq")
+    assert row(ui, "EQ bypass (A/B)").sub == "Active"
+    ui.tapt("EQ bypass (A/B)")
+    until(lambda: read(path) == "", what="eq.dac cleared on bypass")
+    assert wait_row(ui, "EQ bypass (A/B)", lambda r: r.sub == "Bypassed").active
+    ui.tapt("EQ bypass (A/B)")
+    wait_text(path, *SD_LINES)
+
+    ui.tapt("Bass tilt")
+    assert ui.state()["modalk"] == "number"
+    _, plus = sorted((t for t in ui.targets() if t.kind == "button" and not t.text), key=lambda t: t.x)
+    ui.tap(plus.x, plus.y)
+    ui.tapt("OK")
+    assert dsys.get("eq.bass_db") == "1"
+    wait_text(path, "ON LSC Fc 105 Hz Gain 1 dB Q 0.707")
+    assert wait_row(ui, "Bass tilt", lambda r: r.sub == "+1 dB").sub == "+1 dB"
+
+    ui.tapt("Treble tilt")
+    assert ui.state()["modalk"] == "number"
+    minus, _ = sorted((t for t in ui.targets() if t.kind == "button" and not t.text), key=lambda t: t.x)
+    ui.tap(minus.x, minus.y)
+    ui.tapt("OK")
+    assert dsys.get("eq.treble_db") == "-1"
+    wait_text(path, "ON HSC Fc 8000 Hz Gain -1 dB Q 0.707")
+    assert wait_row(ui, "Treble tilt", lambda r: r.sub == "-1 dB").sub == "-1 dB"

@@ -80,6 +80,7 @@ const struct set_def set_defs[] = {
 	  "nos=Non-oversampling|wideband=Wideband flat",
 	  "audio", "DAC filter"),
 	B("audio.dre", "0", "audio", "Dynamic range enhancement"),
+	E("audio.gain", "high", "iem=IEM (-10 dB)|low=Low (-6 dB)|high=High (0 dB)", "audio", "Output gain"),
 	B("audio.spdif", "0", "audio", "S/PDIF output (3.5 mm)"),
 	B("audio.pause_bt_loss", "1", "audio", "Pause when Bluetooth disconnects"),
 	B("audio.pause_usb_loss", "1", "audio", "Pause when USB DAC disconnects"),
@@ -91,6 +92,9 @@ const struct set_def set_defs[] = {
 	S("eq.bt", "", "", "Equalizer: Bluetooth"),
 	S("eq.usb", "", "", "Equalizer: USB DAC"),
 	B("eq.bt_per_device", "1", "", "Equalizer per Bluetooth device"),
+	B("eq.bypass", "0", "", "EQ A/B bypass"),
+	I("eq.bass_db", "0", -4, 4, 1, "", "Bass tilt", "dB"),
+	I("eq.treble_db", "0", -4, 4, 1, "", "Treble tilt", "dB"),
 
 	E("lib.scan", "card", "manual=Manual|card=When the card changes|mount=On every mount", "library", "Scan library"),
 	B("lib.scan_after_usb", "1", "library", "Scan after USB storage"),

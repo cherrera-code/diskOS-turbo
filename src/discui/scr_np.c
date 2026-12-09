@@ -614,15 +614,24 @@ static void menu_picked(int idx, void *ctx)
 	case 8:
 		ui_pick("Sleep timer", sleep_labels, 7, -1, sleep_picked, NULL);
 		break;
+	case 9: {
+		bool next = !set_get_bool("eq.bypass");
+		sysc_set("eq.bypass", next ? "1" : "0");
+		ui_toast(next ? "EQ bypassed" : "EQ active");
+		break;
+	}
+	case 10:
+		nav_push(&scr_eq, NULL);
+		break;
 	}
 }
 
 static void open_menu(lv_event_t *e)
 {
 	static const char *const items[] = { "Play order", "Queue", "Start radio", "Add to playlist…", "Go to folder", "Lyrics",
-					     "Song info", "Cover style", "Sleep timer" };
+					     "Song info", "Cover style", "Sleep timer", "EQ bypass", "Equalizer" };
 	(void)e;
-	ui_menu("Now playing", items, 9, menu_picked, NULL);
+	ui_menu("Now playing", items, 11, menu_picked, NULL);
 }
 
 static void open_queue(lv_event_t *e)

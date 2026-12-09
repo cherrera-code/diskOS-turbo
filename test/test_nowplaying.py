@@ -12,7 +12,8 @@ pytestmark = pytest.mark.ui
 
 DAWN = "Alpha Band/First Light/01 Dawn.flac"
 LONG = "Long/Long Song.flac"
-MENU = ["Play order", "Queue", "Start radio", "Add to playlist…", "Go to folder", "Lyrics", "Song info", "Cover style", "Sleep timer"]
+MENU = ["Play order", "Queue", "Start radio", "Add to playlist…", "Go to folder", "Lyrics", "Song info", "Cover style", "Sleep timer",
+        "EQ bypass", "Equalizer"]
 ORDERS = {"Sequential": ("1", "0", "0"), "Shuffle": ("1", "1", "0"), "Sequential, no loop": ("0", "0", "0"),
           "Repeat one": ("1", "0", "1"), "Single track": ("0", "0", "1")}
 
@@ -410,3 +411,17 @@ def test_nowplaying_swipe_gestures(ui, mpd):
     ui.wait(lambda s: s["shade"] == 1, what="swipe down opens shade")
     ui.swipe(180, 300, 180, 120, 120)
     ui.wait(lambda s: s["shade"] == 0, what="shade closes")
+
+
+def test_menu_eq_bypass_and_equalizer(stack, ui, mpd, dsys):
+    now_playing(ui, mpd, LONG)
+    st = ui.state()
+    menu(ui, "EQ bypass")
+    assert dsys.get("eq.bypass") == "1"
+    assert ui.wait_toast(st["toastn"])["toast"] == "EQ bypassed"
+    st = ui.state()
+    menu(ui, "EQ bypass")
+    assert dsys.get("eq.bypass") == "0"
+    assert ui.wait_toast(st["toastn"])["toast"] == "EQ active"
+    menu(ui, "Equalizer")
+    assert ui.state()["nav"] == "home>nowplaying>eq"

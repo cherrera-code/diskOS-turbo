@@ -130,3 +130,22 @@ class IngestResult(BaseModel):
     uploaded_files: list[str] = Field(default_factory=list)
     transport: Literal["sftp", "usb", "dry-run"] = "dry-run"
     mpd_update_job: str | None = None
+
+
+class AutoEqPreset(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    name: str = Field(min_length=1)
+    description: str = ""
+    preamp_db: float = 0.0
+    filters: tuple[str, ...] = ()
+
+
+class AutoEqResult(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    presets_pushed: list[str] = Field(default_factory=list)
+    output: Literal["jack44", "jack35", "bt", "usb"] = "jack44"
+    activated_preset: str | None = None
+    baseline_commands: list[str] = Field(default_factory=list)
+    transport: Literal["sftp", "usb", "dry-run"] = "dry-run"

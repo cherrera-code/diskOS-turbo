@@ -100,6 +100,24 @@ int main(void)
 	CHECK(set_put("ui.vinyl_tonearm", "0") == 0);
 	CHECK(!set_get_bool("ui.vinyl_tonearm"));
 	CHECK(set_put("ui.vinyl_tonearm", "1") == 0);
+	CHECK(!set_get_bool("audio.dre"));
+	CHECK(!strcmp(set_get("audio.gain"), "high"));
+	CHECK(set_put("audio.gain", "iem") == 0);
+	CHECK(set_put("audio.gain", "low") == 0);
+	CHECK(set_put("audio.gain", "high") == 0);
+	CHECK(!set_get_bool("eq.bypass"));
+	CHECK(set_put("eq.bypass", "1") == 0);
+	CHECK(set_get_bool("eq.bypass"));
+	CHECK(set_put("eq.bypass", "0") == 0);
+	CHECK(set_get_int("eq.bass_db") == 0);
+	CHECK(set_put("eq.bass_db", "4") == 0);
+	CHECK(set_put("eq.bass_db", "5") == -2);
+	CHECK(set_put("eq.bass_db", "-4") == 0);
+	CHECK(set_put("eq.bass_db", "0") == 0);
+	CHECK(set_get_int("eq.treble_db") == 0);
+	CHECK(set_put("eq.treble_db", "-4") == 0);
+	CHECK(set_put("eq.treble_db", "-5") == -2);
+	CHECK(set_put("eq.treble_db", "0") == 0);
 
 	f = fopen(path, "w");
 	fprintf(f, "eq.dac=my:Warm\n");

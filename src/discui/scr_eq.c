@@ -9,7 +9,7 @@
 #include <string.h>
 #include <unistd.h>
 
-enum orow { O_JACK35, O_JACK44, O_SPDIF, O_USB, O_BT, O_BTDEV, O_PER_DEVICE, O_PRESETS };
+enum orow { O_JACK35, O_JACK44, O_SPDIF, O_USB, O_BT, O_BTDEV, O_PER_DEVICE, O_BYPASS, O_BASS, O_TREBLE, O_PRESETS };
 
 struct btstatus {
 	char name[64], dev[EQ_ID_MAX];
@@ -18,7 +18,7 @@ struct btstatus {
 
 struct outs {
 	lv_obj_t *scr, *list;
-	enum orow rows[8];
+	enum orow rows[11];
 	int n;
 	struct btstatus bt;
 	struct eq_entry *presets;
@@ -75,6 +75,10 @@ const char *eq_active_summary(char *buf, size_t len)
 	struct btstatus bt;
 	char key[16];
 
+	if (set_get_bool("eq.bypass")) {
+		snprintf(buf, len, "Bypassed");
+		return buf;
+	}
 	if (!strcmp(out, "bt")) {
 		bt_status(&bt);
 		preset_label(bt.set ? bt.dev : set_get("eq.bt"), buf, len);
@@ -103,6 +107,9 @@ static void build(struct outs *o)
 	if (o->bt.name[0])
 		o->rows[o->n++] = O_BTDEV;
 	o->rows[o->n++] = O_PER_DEVICE;
+	o->rows[o->n++] = O_BYPASS;
+	o->rows[o->n++] = O_BASS;
+	o->rows[o->n++] = O_TREBLE;
 	o->rows[o->n++] = O_PRESETS;
 }
 
@@ -155,6 +162,23 @@ static void outs_row(void *ctx, int idx, struct vrow *r)
 		snprintf(r->text, sizeof(r->text), "Remember per headset");
 		snprintf(r->sub, sizeof(r->sub), "%s", set_get_bool("eq.bt_per_device") ? "On" : "Off");
 		break;
+	case O_BYPASS:
+		snprintf(r->text, sizeof(r->text), "EQ bypass (A/B)");
+		snprintf(r->sub, sizeof(r->sub), "%s", set_get_bool("eq.bypass") ? "Bypassed" : "Active");
+		r->active = set_get_bool("eq.bypass");
+		break;
+	case O_BASS: {
+		int v = set_get_int("eq.bass_db");
+		snprintf(r->text, sizeof(r->text), "Bass tilt");
+		snprintf(r->sub, sizeof(r->sub), v ? "%+d dB" : "0 dB", v);
+		break;
+	}
+	case O_TREBLE: {
+		int v = set_get_int("eq.treble_db");
+		snprintf(r->text, sizeof(r->text), "Treble tilt");
+		snprintf(r->sub, sizeof(r->sub), v ? "%+d dB" : "0 dB", v);
+		break;
+	}
 	case O_PRESETS:
 		snprintf(r->text, sizeof(r->text), "Presets");
 		r->icon = LV_SYMBOL_RIGHT;
@@ -215,6 +239,22 @@ static void pick(struct outs *o, const char *title, const char *cur, bool with_d
 	free(labels);
 }
 
+static void bass_picked(int v, void *ctx)
+{
+	char buf[16];
+	(void)ctx;
+	snprintf(buf, sizeof(buf), "%d", v);
+	sysc_set("eq.bass_db", buf);
+}
+
+static void treble_picked(int v, void *ctx)
+{
+	char buf[16];
+	(void)ctx;
+	snprintf(buf, sizeof(buf), "%d", v);
+	sysc_set("eq.treble_db", buf);
+}
+
 static void outs_click(void *ctx, int idx)
 {
 	static const char *const keys[] = { [O_JACK35] = "eq.jack35", [O_JACK44] = "eq.jack44", [O_SPDIF] = "eq.spdif", [O_USB] = "eq.usb", [O_BT] = "eq.bt" };
@@ -237,6 +277,15 @@ static void outs_click(void *ctx, int idx)
 		break;
 	case O_PER_DEVICE:
 		sysc_set("eq.bt_per_device", set_get_bool("eq.bt_per_device") ? "0" : "1");
+		break;
+	case O_BYPASS:
+		sysc_set("eq.bypass", set_get_bool("eq.bypass") ? "0" : "1");
+		break;
+	case O_BASS:
+		ui_number_input("Bass tilt", set_get_int("eq.bass_db"), -4, 4, 1, "dB", bass_picked, NULL);
+		break;
+	case O_TREBLE:
+		ui_number_input("Treble tilt", set_get_int("eq.treble_db"), -4, 4, 1, "dB", treble_picked, NULL);
 		break;
 	case O_PRESETS:
 		nav_push(&scr_eq_presets, NULL);

@@ -9,6 +9,7 @@ import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
+from .autoeq import deploy_autoeq
 from .ingest import ingest_directory
 from .mixes import (
     generate_mixes,
@@ -79,6 +80,14 @@ def build_parser() -> argparse.ArgumentParser:
     sp_srv = sub.add_parser("serve", help="Run lightweight local web dashboard")
     sp_srv.add_argument("--bind", default="127.0.0.1", help="Bind address (default 127.0.0.1)")
     sp_srv.add_argument("--http-port", type=int, default=8765, help="HTTP port (default 8765)")
+
+    sp_eq = sub.add_parser("autoeq", help="Deploy Kefine Klean SV 4.4mm AutoEQ presets & audio baseline")
+    sp_eq.add_argument("--transport", choices=["usb", "sftp", "dry-run"], default="dry-run")
+    sp_eq.add_argument("--output", choices=["jack44", "jack35", "bt", "usb"], default="jack44")
+    sp_eq.add_argument("--activate", default=None, help="Preset name to activate for --output")
+    sp_eq.add_argument("--custom", type=Path, default=None, help="Optional custom EqualizerAPO .txt preset file")
+    sp_eq.add_argument("--apply-baseline", action="store_true", help="Set audio.dre=0 and play.replaygain=auto")
+    sp_eq.add_argument("--gain", choices=["iem", "low", "high"], default=None, help="Set audio.gain on DISC")
 
     return p
 
@@ -210,6 +219,19 @@ def main(argv: Sequence[str] | None = None) -> int:
             pass
         finally:
             srv.server_close()
+        return 0
+
+    if args.command == "autoeq":
+        res = deploy_autoeq(
+            target=target,
+            transport=args.transport,
+            output=args.output,
+            activate=args.activate,
+            custom_file=args.custom,
+            apply_baseline=args.apply_baseline,
+            gain=args.gain,
+        )
+        print(res.model_dump_json(indent=2))
         return 0
 
     return 2
