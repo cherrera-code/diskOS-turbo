@@ -71,7 +71,7 @@ static lv_obj_t *create(void *arg)
 	lv_obj_set_flex_flow(pill, LV_FLEX_FLOW_ROW);
 	lv_obj_set_flex_align(pill, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
 	lv_obj_set_style_pad_column(pill, 8, 0);
-	lv_obj_align(pill, LV_ALIGN_TOP_MID, 0, 38);
+	lv_obj_align(pill, LV_ALIGN_TOP_MID, 0, 44);
 	lv_obj_add_event_cb(pill, on_jump, LV_EVENT_CLICKED, NULL);
 	icon = ui_label(pill, &lv_font_montserrat_16, LV_SYMBOL_REFRESH);
 	h->icons[N_TILES] = icon;
@@ -81,7 +81,7 @@ static lv_obj_t *create(void *arg)
 	grid = lv_obj_create(scr);
 	lv_obj_remove_style_all(grid);
 	lv_obj_set_size(grid, 260, 220);
-	lv_obj_align(grid, LV_ALIGN_CENTER, 0, 20);
+	lv_obj_align(grid, LV_ALIGN_CENTER, 0, 24);
 	lv_obj_set_flex_flow(grid, LV_FLEX_FLOW_ROW_WRAP);
 	lv_obj_set_flex_align(grid, LV_FLEX_ALIGN_SPACE_EVENLY, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_SPACE_EVENLY);
 	lv_obj_set_scrollable(grid, false);

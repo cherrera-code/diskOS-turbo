@@ -679,7 +679,7 @@ static lv_obj_t *create(void *arg)
 	lv_obj_set_clickable(n->ring, false);
 
 	n->time = ui_label(n->scr, app.font.s, "");
-	lv_obj_align(n->time, LV_ALIGN_TOP_MID, 0, 52);
+	lv_obj_align(n->time, LV_ALIGN_TOP_MID, 0, 54);
 	n->fmt = ui_label(n->scr, &lv_font_montserrat_14, "");
 	lv_obj_set_size(n->fmt, 184, lv_font_get_line_height(&lv_font_montserrat_14));
 	lv_obj_set_style_text_align(n->fmt, LV_TEXT_ALIGN_CENTER, 0);

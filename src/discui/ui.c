@@ -598,7 +598,7 @@ void ui_text_input(const char *title, const char *initial, bool secret, void (*c
 	lv_textarea_set_text(m->ta, initial ? initial : "");
 	lv_obj_set_width(m->ta, 260);
 	lv_obj_set_style_text_font(m->ta, app.font.m, 0);
-	lv_obj_align(m->ta, LV_ALIGN_TOP_MID, 0, 58);
+	lv_obj_align(m->ta, LV_ALIGN_TOP_MID, 0, 72);
 	kb = lv_keyboard_create(m->root);
 	lv_keyboard_set_map(kb, LV_KEYBOARD_MODE_TEXT_LOWER, kb_lower, kb_ctrl);
 	lv_keyboard_set_map(kb, LV_KEYBOARD_MODE_TEXT_UPPER, kb_upper, kb_ctrl);
@@ -608,8 +608,8 @@ void ui_text_input(const char *title, const char *initial, bool secret, void (*c
 	lv_obj_add_event_cb(kb, kb_keys, LV_EVENT_VALUE_CHANGED, NULL);
 	lv_keyboard_set_mode(kb, LV_KEYBOARD_MODE_TEXT_LOWER);
 	lv_keyboard_set_popovers(kb, true);
-	lv_obj_set_size(kb, 340, 200);
-	lv_obj_align(kb, LV_ALIGN_TOP_MID, 0, 102);
+	lv_obj_set_size(kb, 340, 192);
+	lv_obj_align(kb, LV_ALIGN_TOP_MID, 0, 114);
 	lv_obj_set_style_bg_opa(kb, LV_OPA_TRANSP, 0);
 	lv_obj_set_style_border_width(kb, 0, 0);
 	lv_obj_set_style_text_font(kb, &lv_font_montserrat_20, 0);

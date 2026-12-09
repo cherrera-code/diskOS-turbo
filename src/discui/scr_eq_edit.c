@@ -137,7 +137,7 @@ static void curve_new(lv_obj_t *scr, struct curve *c)
 {
 	lv_obj_t *ch = lv_chart_create(scr);
 
-	lv_obj_set_size(ch, 250, 80);
+	lv_obj_set_size(ch, 250, 74);
 	lv_obj_align(ch, LV_ALIGN_TOP_MID, 0, CONTENT_Y);
 	lv_obj_set_style_bg_opa(ch, LV_OPA_TRANSP, 0);
 	lv_obj_set_style_border_width(ch, 0, 0);

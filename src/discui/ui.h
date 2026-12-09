@@ -3,8 +3,8 @@
 
 #include <time.h>
 
-#define HEADER_Y 30
-#define CONTENT_Y 62
+#define HEADER_Y 44
+#define CONTENT_Y 72
 #define ROW_H 48
 #define DISCFW_REPO "github.com/olegantonyan/discfw"
 
