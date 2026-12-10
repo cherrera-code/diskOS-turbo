@@ -32,6 +32,11 @@ uv run disc-companion control volume 45
 uv run disc-companion ingest ~/Music/Album --transport dry-run
 uv run disc-companion ingest ~/Music/Album --transport sftp --prepare-covers
 uv run disc-companion ingest ~/Music/Album --transport usb --remote-subdir Albums
+uv run disc-companion ingest ~/Music/Music --transport usb --watchlist bastion
+
+# Sync AEGIS Watchlist tagged playlists (e.g. Karaoke) to Echo MPD playlists
+uv run disc-companion sync-playlists --watchlist bastion --transport dry-run
+uv run disc-companion sync-playlists --watchlist bastion --transport usb
 
 # Synthesize deterministic .m3u mixes (Daily Mix, Heavy Rotation, Forgotten Gems, Favorites)
 uv run disc-companion mixes --pull --out-dir ./playlists --dry-run

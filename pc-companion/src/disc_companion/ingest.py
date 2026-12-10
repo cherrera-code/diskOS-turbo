@@ -552,11 +552,13 @@ def ingest_directory(
     remote_subdir: str = "",
     trigger_mpd_update: bool = True,
     disc_sh_path: Path | None = None,
+    watchlist_source: str | Path | None = None,
+    playlist_out_dir: Path | None = None,
     runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
     which_fn: Callable[[str], str | None] = shutil.which,
     mpd_factory: Callable[[DeviceTarget], DiscMpdClient] = DiscMpdClient,
 ) -> IngestResult:
-    """Run the full ingest pipeline: organize -> exFAT sanitize -> metadata -> cover.jpg -> lyrics -> ReplayGain -> upload -> MPD update."""
+    """Run the full ingest pipeline: organize -> exFAT sanitize -> metadata -> cover.jpg -> lyrics -> ReplayGain -> upload -> MPD update -> watchlist playlists."""
     source_dir = Path(source_dir)
     if not source_dir.is_dir():
         raise FileNotFoundError(f"Source directory not found: {source_dir}")
@@ -618,6 +620,52 @@ def ingest_directory(
         with mpd_factory(tgt) as mpd:
             update_job = mpd.trigger_update(sub)
 
+    playlists_generated: list[str] = []
+    playlists_pushed: list[str] = []
+    if watchlist_source is not None:
+        from .watchlist_playlists import (
+            list_echo_catalog_usb,
+            merge_catalogs,
+            scan_local_catalog,
+            sync_watchlist_playlists,
+        )
+
+        ingested_uri_prefix = f"{remote_subdir.strip('/')}/{work_dir.name}".strip("/")
+        local_tracks = scan_local_catalog(
+            work_dir,
+            uri_prefix=ingested_uri_prefix,
+            runner=runner,
+            which_fn=which_fn,
+        )
+        existing_catalog = []
+        sh_for_pl = disc_sh_path or default_disc_sh_path()
+        if transport == "usb" and sh_for_pl.exists():
+            try:
+                existing_catalog = list_echo_catalog_usb(sh_for_pl, runner=runner)
+            except Exception:
+                existing_catalog = []
+        elif transport == "sftp":
+            try:
+                with mpd_factory(tgt) as mpd:
+                    existing_catalog = mpd.list_catalog()
+            except Exception:
+                existing_catalog = []
+
+        merged_catalog = merge_catalogs(existing_catalog, local_tracks)
+        pl_res = sync_watchlist_playlists(
+            watchlist_source=watchlist_source,
+            target=tgt,
+            transport=transport,
+            catalog=merged_catalog,
+            out_dir=playlist_out_dir,
+            disc_sh_path=sh_for_pl,
+            runner=runner,
+            which_fn=which_fn,
+            mpd_factory=mpd_factory,
+        )
+        playlists_generated = [f"{name}.m3u" for name, uris in pl_res.playlists_generated.items() if uris]
+        playlists_pushed = list(pl_res.pushed_files)
+
     return IngestResult(
         source_dir=str(work_dir),
         audio_files=audio_files,
@@ -631,6 +679,8 @@ def ingest_directory(
         replaygain_skipped_reason=rg_reason,
         covers_prepared=covers,
         uploaded_files=uploaded,
+        playlists_generated=playlists_generated,
+        playlists_pushed=playlists_pushed,
         transport=transport,
         mpd_update_job=update_job,
     )

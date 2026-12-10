@@ -131,8 +131,28 @@ class IngestResult(BaseModel):
     replaygain_skipped_reason: str | None = None
     covers_prepared: list[str] = Field(default_factory=list)
     uploaded_files: list[str] = Field(default_factory=list)
+    playlists_generated: list[str] = Field(default_factory=list)
+    playlists_pushed: list[str] = Field(default_factory=list)
     transport: Literal["sftp", "usb", "dry-run"] = "dry-run"
     mpd_update_job: str | None = None
+
+
+class WatchlistMusicItem(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    title: str = Field(min_length=1)
+    artist: str = ""
+    item_type: str = ""
+    playlist: str = ""
+
+
+class WatchlistPlaylistResult(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    playlists_generated: dict[str, list[str]] = Field(default_factory=dict)
+    unmatched_items: dict[str, list[str]] = Field(default_factory=dict)
+    pushed_files: list[str] = Field(default_factory=list)
+    transport: Literal["sftp", "usb", "dry-run"] = "dry-run"
 
 
 class LyricsResult(BaseModel):

@@ -23,6 +23,7 @@ from .mixes import (
 from .models import AffinityWeights, DeviceTarget, MixConfig
 from .mpd_client import DiscMpdClient
 from .takeout import compute_affinity, iter_takeout_plays, match_catalog_affinity
+from .watchlist_playlists import sync_watchlist_playlists
 from .web import create_server
 
 
@@ -60,6 +61,25 @@ def build_parser() -> argparse.ArgumentParser:
     sp_ing.add_argument("--fetch-lyrics", action="store_true", help="Fetch UTF-8 .lrc sidecars from LRCLIB")
     sp_ing.add_argument("--remote-subdir", default="", help="Optional subdirectory under /media/sd")
     sp_ing.add_argument("--no-update", action="store_true", help="Skip triggering MPD database update")
+    sp_ing.add_argument(
+        "--watchlist",
+        default=None,
+        help="AEGIS watchlist source ('bastion', 'host:/path', or local YAML/CSV) to auto-create/push .m3u playlists on ingest",
+    )
+    sp_ing.add_argument(
+        "--playlist-out-dir",
+        type=Path,
+        default=None,
+        help="Optional local directory to also write generated watchlist .m3u playlists",
+    )
+
+    sp_pl = sub.add_parser("sync-playlists", help="Create and push MPD .m3u playlists from AEGIS watchlist playlist tags")
+    sp_pl.add_argument("--watchlist", default="bastion", help="Watchlist source ('bastion', 'host:/path', or local YAML/CSV)")
+    sp_pl.add_argument("--transport", choices=["usb", "sftp", "dry-run"], default="dry-run")
+    sp_pl.add_argument("--out-dir", type=Path, default=None, help="Local directory to write .m3u playlists")
+    sp_pl.add_argument("--local-dir", type=Path, default=None, help="Optional local music root to scan in addition to Echo catalog")
+    sp_pl.add_argument("--uri-prefix", default="Music", help="MPD URI prefix for --local-dir (default Music)")
+    sp_pl.add_argument("--push-empty", action="store_true", help="Also emit/push playlists with 0 matched tracks")
 
     sp_mix = sub.add_parser("mixes", help="Synthesize deterministic .m3u mixes from DISC history & favorites")
     sp_mix.add_argument("--history", type=Path, default=None, help="Local path to history.tsv")
@@ -153,6 +173,21 @@ def main(argv: Sequence[str] | None = None) -> int:
             fetch_lyrics=args.fetch_lyrics,
             remote_subdir=args.remote_subdir,
             trigger_mpd_update=not args.no_update,
+            watchlist_source=args.watchlist,
+            playlist_out_dir=args.playlist_out_dir,
+        )
+        print(res.model_dump_json(indent=2))
+        return 0
+
+    if args.command == "sync-playlists":
+        res = sync_watchlist_playlists(
+            watchlist_source=args.watchlist,
+            target=target,
+            transport=args.transport,
+            local_dir=args.local_dir,
+            uri_prefix=args.uri_prefix,
+            out_dir=args.out_dir,
+            push_empty=args.push_empty,
         )
         print(res.model_dump_json(indent=2))
         return 0
