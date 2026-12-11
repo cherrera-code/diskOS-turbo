@@ -395,6 +395,25 @@ def extract_album_covers(
     return extracted
 
 
+RSGAIN_MPD_PRESET = """\
+[Global]
+TagMode=i
+Album=true
+TargetLoudness=-18
+ClipMode=p
+MaxPeakLevel=0.0
+TruePeak=false
+Lowercase=false
+ID3v2Version=keep
+OpusMode=s
+PreserveMtimes=false
+DualMono=false
+
+[Opus]
+OpusMode=s
+"""
+
+
 def check_rsgain() -> str | None:
     return shutil.which("rsgain")
 
@@ -405,13 +424,21 @@ def run_replaygain(
     runner: Callable[..., subprocess.CompletedProcess[str]] = subprocess.run,
     which_fn: Callable[[str], str | None] = shutil.which,
 ) -> tuple[bool, str | None]:
-    """Tag audio files with ReplayGain 2.0 metadata via `rsgain easy <dir>` (never alters audio samples)."""
+    """Tag audio files with ReplayGain 2.0 via `rsgain easy -p <preset> <dir>` (never alters audio samples).
+
+    Uses ``OpusMode=s`` so Opus files get RFC 7845 ``R128_*_GAIN`` tags referenced to -23 LUFS
+    (with ``OpusHead`` ``output_gain=0``), which MPD's Opus decoder shifts by +5 dB to match -18 LUFS
+    across FLAC/MP3 tracks.
+    """
     exe = which_fn("rsgain")
     if not exe:
         return False, "rsgain not found in PATH; install with: paru -S rsgain"
     if dry_run:
         return False, "dry-run"
-    proc = runner([exe, "easy", str(source_dir)], capture_output=True, text=True, check=False)
+    with tempfile.TemporaryDirectory() as td:
+        preset_path = Path(td) / "mpd_opus_r128.ini"
+        preset_path.write_text(RSGAIN_MPD_PRESET, encoding="utf-8")
+        proc = runner([exe, "easy", "-p", str(preset_path), str(source_dir)], capture_output=True, text=True, check=False)
     if proc.returncode != 0:
         raise RuntimeError(f"rsgain easy failed ({proc.returncode}): {proc.stderr.strip() or proc.stdout.strip()}")
     return True, None

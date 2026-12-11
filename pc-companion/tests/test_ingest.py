@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import json
+import shutil
+import struct
 import subprocess
 from pathlib import Path
 
+import pytest
 from PIL import Image
 
 from disc_companion.ingest import (
@@ -44,9 +48,12 @@ def test_rsgain_invocation_does_not_modify_audio_samples(tmp_path: Path):
     album = _make_sample_album(tmp_path)
     before = (album / "01 Track.flac").read_bytes()
     seen_cmds: list[list[str]] = []
+    seen_presets: list[str] = []
 
     def fake_run(cmd, **_kwargs):
         seen_cmds.append(list(cmd))
+        preset_idx = cmd.index("-p") + 1
+        seen_presets.append(Path(cmd[preset_idx]).read_text(encoding="utf-8"))
         return subprocess.CompletedProcess(cmd, 0, stdout="ok", stderr="")
 
     applied, reason = run_replaygain(
@@ -57,8 +64,68 @@ def test_rsgain_invocation_does_not_modify_audio_samples(tmp_path: Path):
     )
     assert applied is True
     assert reason is None
-    assert seen_cmds == [["/usr/bin/rsgain", "easy", str(album)]]
+    assert len(seen_cmds) == 1
+    assert seen_cmds[0][:3] == ["/usr/bin/rsgain", "easy", "-p"]
+    assert seen_cmds[0][4:] == [str(album)]
+    assert seen_presets and "OpusMode=s" in seen_presets[0]
+    assert "TargetLoudness=-18" in seen_presets[0]
     assert (album / "01 Track.flac").read_bytes() == before
+
+
+def test_run_replaygain_opus_writes_rfc7845_r128_tags(tmp_path: Path):
+    if not shutil.which("rsgain") or not shutil.which("ffmpeg") or not shutil.which("ffprobe"):
+        pytest.skip("rsgain, ffmpeg, and ffprobe are required")
+
+    album = tmp_path / "OpusAlbum"
+    album.mkdir()
+    opus_path = album / "01. Tone.opus"
+    mk = subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=1",
+            "-af",
+            "volume=-3dB",
+            "-c:a",
+            "libopus",
+            str(opus_path),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert mk.returncode == 0, mk.stderr
+
+    applied, reason = run_replaygain(album, dry_run=False)
+    assert applied is True
+    assert reason is None
+
+    probe = subprocess.run(
+        ["ffprobe", "-v", "error", "-of", "json", "-show_entries", "format_tags:stream_tags", str(opus_path)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    info = json.loads(probe.stdout)
+    merged_tags: dict[str, str] = {}
+    for src in [info.get("format", {}), *info.get("streams", [])]:
+        for k, v in (src.get("tags") or {}).items():
+            merged_tags[k.upper()] = str(v)
+
+    assert "R128_TRACK_GAIN" in merged_tags
+    assert "R128_ALBUM_GAIN" in merged_tags
+    int(merged_tags["R128_TRACK_GAIN"])
+    int(merged_tags["R128_ALBUM_GAIN"])
+    assert "REPLAYGAIN_TRACK_GAIN" not in merged_tags
+    assert "REPLAYGAIN_ALBUM_GAIN" not in merged_tags
+
+    raw = opus_path.read_bytes()
+    head_idx = raw.index(b"OpusHead")
+    (output_gain,) = struct.unpack_from("<h", raw, head_idx + 16)
+    assert output_gain == 0
 
 
 def test_cover_square_and_circular_mask(tmp_path: Path):
