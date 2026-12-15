@@ -169,6 +169,11 @@ static void apply(const char *key)
 		tz_apply();
 	else if (prefix(key, "eq."))
 		eq_apply();
+	else if (!strcmp(key, "audio.direct")) {
+		eq_apply();
+		mpdc_apply_replaygain();
+		mpdc_apply_crossfade();
+	}
 	else if (!strcmp(key, "bt.abs_volume"))
 		volume_abs_sync();
 	else if (!strcmp(key, "wifi.enabled") || !strcmp(key, "bt.enabled") || prefix(key, "net.") || !strcmp(key, "bt.battery") ||

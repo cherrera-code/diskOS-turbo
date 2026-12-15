@@ -620,7 +620,13 @@ static void menu_picked(int idx, void *ctx)
 		ui_toast(next ? "EQ bypassed" : "EQ active");
 		break;
 	}
-	case 10:
+	case 10: {
+		bool next = !set_get_bool("audio.direct");
+		sysc_set("audio.direct", next ? "1" : "0");
+		ui_toast(next ? "Bit-perfect direct ON" : "Bit-perfect direct OFF");
+		break;
+	}
+	case 11:
 		nav_push(&scr_eq, NULL);
 		break;
 	}
@@ -629,9 +635,9 @@ static void menu_picked(int idx, void *ctx)
 static void open_menu(lv_event_t *e)
 {
 	static const char *const items[] = { "Play order", "Queue", "Start radio", "Add to playlist…", "Go to folder", "Lyrics",
-					     "Song info", "Cover style", "Sleep timer", "EQ bypass", "Equalizer" };
+					     "Song info", "Cover style", "Sleep timer", "EQ bypass", "Bit-perfect direct", "Equalizer" };
 	(void)e;
-	ui_menu("Now playing", items, 11, menu_picked, NULL);
+	ui_menu("Now playing", items, 12, menu_picked, NULL);
 }
 
 static void open_queue(lv_event_t *e)

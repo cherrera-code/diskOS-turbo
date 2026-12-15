@@ -24,6 +24,33 @@
 const double eq_band_fc[EQ_BANDS] = { 31.5, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000 };
 const char *const eq_type_names[EQ_NTYPES] = { "PK", "LSC", "HSC", "LPQ", "HPQ" };
 
+enum eq_crossfeed eq_crossfeed_parse(const char *name)
+{
+	if (!name)
+		return EQ_XFEED_OFF;
+	if (!strcasecmp(name, "default"))
+		return EQ_XFEED_DEFAULT;
+	if (!strcasecmp(name, "cmoy"))
+		return EQ_XFEED_CMOY;
+	if (!strcasecmp(name, "jmeier"))
+		return EQ_XFEED_JMEIER;
+	return EQ_XFEED_OFF;
+}
+
+const char *eq_crossfeed_name(enum eq_crossfeed m)
+{
+	switch (m) {
+	case EQ_XFEED_DEFAULT:
+		return "default";
+	case EQ_XFEED_CMOY:
+		return "cmoy";
+	case EQ_XFEED_JMEIER:
+		return "jmeier";
+	default:
+		return "off";
+	}
+}
+
 bool eq_type_has_gain(enum eq_type t)
 {
 	return t == EQ_PK || t == EQ_LSC || t == EQ_HSC;
@@ -141,7 +168,7 @@ static bool filter_line(char *line, char **rest)
 	return true;
 }
 
-static void marker(const char *line, bool *auto_mark, bool *graphic)
+static void marker(const char *line, bool *auto_mark, bool *graphic, enum eq_crossfeed *xf)
 {
 	line++;
 	while (*line == ' ' || *line == '\t')
@@ -155,11 +182,18 @@ static void marker(const char *line, bool *auto_mark, bool *graphic)
 		*auto_mark = true;
 	else if (!strncasecmp(line, "graphic", 7))
 		*graphic = true;
+	else if (!strncasecmp(line, "crossfeed", 9) && (line[9] == ' ' || line[9] == '\t')) {
+		const char *v = line + 10;
+		while (*v == ' ' || *v == '\t')
+			v++;
+		*xf = eq_crossfeed_parse(v);
+	}
 }
 
 int eq_parse(const char *text, struct eq_preset *p)
 {
 	bool auto_mark = false, graphic = false, have_pre = false;
+	enum eq_crossfeed xf = EQ_XFEED_OFF;
 	double pre = 0;
 	int nband = 0, count = 0;
 	const char *s = text;
@@ -176,7 +210,7 @@ int eq_parse(const char *text, struct eq_preset *p)
 		s += n + (s[n] == '\n');
 		line = trim(buf);
 		if (line[0] == '#') {
-			marker(line, &auto_mark, &graphic);
+			marker(line, &auto_mark, &graphic, &xf);
 		} else if (!strncasecmp(line, "Preamp:", 7)) {
 			char *v = trim(line + 7);
 			if (number(v, &pre))
@@ -193,6 +227,7 @@ int eq_parse(const char *text, struct eq_preset *p)
 	}
 	p->auto_preamp = auto_mark || !have_pre;
 	p->preamp = have_pre ? pre : 0;
+	p->crossfeed = xf;
 	return count;
 }
 
@@ -223,6 +258,8 @@ int eq_format(const struct eq_preset *p, char *out, size_t len)
 
 	if (p->auto_preamp)
 		put(out, len, &pos, "# discfw: preamp auto\n");
+	if (p->crossfeed != EQ_XFEED_OFF)
+		put(out, len, &pos, "# discfw: crossfeed %s\n", eq_crossfeed_name(p->crossfeed));
 	put(out, len, &pos, "Preamp: %.6g dB\n", eq_preamp_db(p));
 	for (int i = 0; i < p->nparam; i++)
 		put_filter(out, len, &pos, idx++, &p->param[i]);
@@ -408,20 +445,52 @@ static void ramp_to(struct eq_ramp *r, double target, unsigned len)
 	r->left = len;
 }
 
+static void design_xfeed(struct eq_dsp *d)
+{
+	double fc, feed_db, g_cross, x;
+
+	if (d->xfeed == EQ_XFEED_OFF || d->fs <= 0) {
+		d->xf_a0 = d->xf_b1 = 0;
+		return;
+	}
+	switch (d->xfeed) {
+	case EQ_XFEED_CMOY:
+		fc = 700.0;
+		feed_db = 6.0;
+		break;
+	case EQ_XFEED_JMEIER:
+		fc = 650.0;
+		feed_db = 9.5;
+		break;
+	default:
+		fc = 700.0;
+		feed_db = 4.5;
+		break;
+	}
+	g_cross = 1.0 / (1.0 + pow(10.0, feed_db / 20.0));
+	x = exp(-2.0 * M_PI * fc / d->fs);
+	d->xf_a0 = g_cross * (1.0 - x);
+	d->xf_b1 = x;
+}
+
 static void design_all(struct eq_dsp *d)
 {
 	for (int k = 0; k < d->nf; k++)
 		eq_design(&d->f[k], d->fs, &d->bq[k]);
+	design_xfeed(d);
 }
 
 static void apply_pending(struct eq_dsp *d)
 {
 	d->nf = d->pend_nf;
-	memcpy(d->f, d->pend_f, sizeof(d->f[0]) * d->nf);
+	if (d->nf)
+		memcpy(d->f, d->pend_f, sizeof(d->f[0]) * d->nf);
 	d->pre_db = d->pend_db;
+	d->xfeed = d->pend_xfeed;
 	design_all(d);
 	ramp_to(&d->pre, db_lin(d->pre_db), 0);
 	memset(d->z, 0, sizeof(d->z));
+	memset(d->xf_z, 0, sizeof(d->xf_z));
 	d->pending = false;
 }
 
@@ -430,12 +499,15 @@ void eq_dsp_init(struct eq_dsp *d, int nch, double fs)
 	struct eq_filter f[EQ_MAX_FILTERS];
 	int nf = d->nf;
 	double pre = d->pre_db;
+	enum eq_crossfeed xf = d->xfeed;
 
 	if (d->pending) {
 		nf = d->pend_nf;
 		pre = d->pend_db;
-		memcpy(f, d->pend_f, sizeof(f[0]) * nf);
-	} else {
+		xf = d->pend_xfeed;
+		if (nf)
+			memcpy(f, d->pend_f, sizeof(f[0]) * nf);
+	} else if (nf) {
 		memcpy(f, d->f, sizeof(f[0]) * nf);
 	}
 	memset(d, 0, sizeof(*d));
@@ -446,6 +518,7 @@ void eq_dsp_init(struct eq_dsp *d, int nch, double fs)
 	d->pre.cur = d->pre.target = 1;
 	d->fresh = true;
 	eq_dsp_set(d, f, nf, pre);
+	eq_dsp_set_crossfeed(d, xf);
 }
 
 void eq_dsp_set(struct eq_dsp *d, const struct eq_filter *f, int n, double preamp_db)
@@ -454,6 +527,8 @@ void eq_dsp_set(struct eq_dsp *d, const struct eq_filter *f, int n, double pream
 		n = EQ_MAX_FILTERS;
 	if (n < 0)
 		n = 0;
+	if (!d->pending)
+		d->pend_xfeed = d->xfeed;
 	d->pend_nf = n;
 	if (n)
 		memcpy(d->pend_f, f, sizeof(f[0]) * n);
@@ -470,12 +545,42 @@ void eq_dsp_set(struct eq_dsp *d, const struct eq_filter *f, int n, double pream
 		}
 		return;
 	}
-	if (n == d->nf) {
-		memcpy(d->f, d->pend_f, sizeof(f[0]) * n);
+	if (n == d->nf && d->pend_xfeed == d->xfeed) {
+		if (n)
+			memcpy(d->f, d->pend_f, sizeof(f[0]) * n);
 		d->pre_db = preamp_db;
 		design_all(d);
 		ramp_to(&d->pre, db_lin(preamp_db), d->fs * PRE_MS / 1000);
 		d->pending = false;
+		return;
+	}
+	d->xf_dir = -1;
+	d->xf_left = d->xf_len;
+}
+
+void eq_dsp_set_crossfeed(struct eq_dsp *d, enum eq_crossfeed mode)
+{
+	enum eq_crossfeed cur = d->pending ? d->pend_xfeed : d->xfeed;
+
+	if (mode == cur)
+		return;
+	if (!d->pending) {
+		d->pend_nf = d->nf;
+		if (d->nf)
+			memcpy(d->pend_f, d->f, sizeof(d->f[0]) * d->nf);
+		d->pend_db = d->pre_db;
+	}
+	d->pend_xfeed = mode;
+	d->pending = true;
+	if (d->fresh) {
+		apply_pending(d);
+		return;
+	}
+	if (d->xf_left) {
+		if (d->xf_dir > 0) {
+			d->xf_dir = -1;
+			d->xf_left = d->xf_len - d->xf_left;
+		}
 		return;
 	}
 	d->xf_dir = -1;
@@ -487,6 +592,7 @@ void eq_dsp_reset(struct eq_dsp *d)
 	if (d->pending)
 		apply_pending(d);
 	memset(d->z, 0, sizeof(d->z));
+	memset(d->xf_z, 0, sizeof(d->xf_z));
 	d->xf_left = 0;
 	ramp_to(&d->pre, d->pre.target, 0);
 	d->fresh = true;
@@ -494,7 +600,7 @@ void eq_dsp_reset(struct eq_dsp *d)
 
 bool eq_dsp_bypass(const struct eq_dsp *d)
 {
-	return !d->nf && !d->pending && !d->xf_left && !d->pre.left && d->pre.cur == 1.0;
+	return !d->nf && d->xfeed == EQ_XFEED_OFF && !d->pending && !d->xf_left && !d->pre.left && d->pre.cur == 1.0;
 }
 
 static inline double next_pre(struct eq_dsp *d)
@@ -548,6 +654,22 @@ static void filter_block(struct eq_dsp *d, double (*x)[BLOCK], size_t n)
 		d->z[0][k][1] = l2;
 		d->z[1][k][0] = r1;
 		d->z[1][k][1] = r2;
+	}
+	if (d->xfeed != EQ_XFEED_OFF && d->nch == 2) {
+		double a0 = d->xf_a0, b1 = d->xf_b1;
+		double zl = d->xf_z[0], zr = d->xf_z[1];
+		double *l = x[0], *r = x[1];
+
+		for (size_t i = 0; i < n; i++) {
+			double xl = l[i], xr = r[i];
+			zl = a0 * xl + b1 * zl;
+			zr = a0 * xr + b1 * zr;
+			double diff = zr - zl;
+			l[i] = xl + diff;
+			r[i] = xr - diff;
+		}
+		d->xf_z[0] = zl;
+		d->xf_z[1] = zr;
 	}
 }
 
@@ -660,11 +782,14 @@ static void copy(int nch, int w, const char *const *src, const int *sstep, char 
 
 static void flush_denormals(struct eq_dsp *d)
 {
-	for (int c = 0; c < d->nch; c++)
+	for (int c = 0; c < d->nch; c++) {
 		for (int k = 0; k < d->nf; k++)
 			for (int j = 0; j < 2; j++)
 				if (fabs(d->z[c][k][j]) < DENORMAL)
 					d->z[c][k][j] = 0;
+		if (fabs(d->xf_z[c]) < DENORMAL)
+			d->xf_z[c] = 0;
+	}
 }
 
 void eq_dsp_run(struct eq_dsp *d, enum eq_fmt fmt, const char *const *src, const int *sstep, char *const *dst, const int *dstep,
@@ -808,7 +933,7 @@ int eq_load_file(const char *path, struct eq_preset *p)
 	text[n] = 0;
 	r = eq_parse(text, p);
 	free(text);
-	return r > 0 || !p->auto_preamp ? 0 : -1;
+	return r > 0 || !p->auto_preamp || p->crossfeed != EQ_XFEED_OFF ? 0 : -1;
 }
 
 int eq_store_load(const char *id, struct eq_preset *p)

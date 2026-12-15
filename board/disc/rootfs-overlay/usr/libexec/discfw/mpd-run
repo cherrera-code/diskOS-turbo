@@ -22,6 +22,7 @@ fi
 cfg() { discfw cfg "$1"; }
 pw=$(cfg net.mpd_password)
 rg=$(cfg play.replaygain)
+[ "$(cfg audio.direct)" = 1 ] && rg=off
 cs=$(cfg lib.cue_charset)
 
 {

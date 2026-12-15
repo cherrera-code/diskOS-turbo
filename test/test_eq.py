@@ -15,7 +15,7 @@ SD_LINES = ["Preamp: -6.2 dB", "Filter 1: ON LSC Fc 105 Hz Gain 5.5 dB Q 0.7",
 MINE = "# discfw: preamp auto\nPreamp: 0 dB\nFilter 1: ON PK Fc 1000 Hz Gain 3 dB Q 1\n"
 J35, J44 = "Headphones 3.5 mm", "Headphones 4.4 mm"
 OUTPUTS = [J35, J44, "S/PDIF", "USB DAC", "Bluetooth default", "Fake headset", "Remember per headset",
-           "EQ bypass (A/B)", "Bass tilt", "Treble tilt", "Presets"]
+           "EQ bypass (A/B)", "Bit-perfect direct", "Crossfeed (bs2b)", "Bass tilt", "Treble tilt", "Presets"]
 OUT_KEYS = {J35: ("jack35", "dac"), J44: ("jack44", "dac"), "S/PDIF": ("spdif", "spdif"), "USB DAC": ("usb", "usb"),
             "Bluetooth default": ("bt", "bt")}
 MAC = "00:11:22:33:44:55"
@@ -233,7 +233,8 @@ def test_remember_per_headset_toggle(stack, ui, dsys):
     stack.watch.wait("set", lambda kv: kv["key"] == "eq.bt_per_device", since=mark)
     assert dsys.get("eq.bt_per_device") == "0"
     until(lambda: ui.rows().texts() == [J35, J44, "S/PDIF", "USB DAC", "Bluetooth", "Remember per headset",
-                                        "EQ bypass (A/B)", "Bass tilt", "Treble tilt", "Presets"],
+                                        "EQ bypass (A/B)", "Bit-perfect direct", "Crossfeed (bs2b)",
+                                        "Bass tilt", "Treble tilt", "Presets"],
           what="list without the headset row")
     assert row(ui, "Remember per headset").sub == "Off"
 
@@ -507,3 +508,32 @@ def test_eq_bypass_and_tone_tilt(stack, ui, dsys):
     assert dsys.get("eq.treble_db") == "-1"
     wait_text(path, "ON HSC Fc 8000 Hz Gain -1 dB Q 0.707")
     assert wait_row(ui, "Treble tilt", lambda r: r.sub == "-1 dB").sub == "-1 dB"
+
+
+@pytest.mark.stack(settings={"eq.jack35": SD_ID, "play.replaygain": "auto"})
+def test_crossfeed_and_bit_perfect_direct(stack, ui, dsys, mpd):
+    path = os.path.join(stack.run, "eq.dac")
+    wait_text(path, *SD_LINES)
+    ui.goto("eq")
+    assert row(ui, "Crossfeed (bs2b)").sub == "Off"
+    assert row(ui, "Bit-perfect direct").sub == "Off"
+
+    ui.tapt("Crossfeed (bs2b)")
+    assert ui.state()["modalk"] == "pick"
+    ui.tapt("bs2b Default")
+    assert dsys.get("eq.crossfeed") == "default"
+    wait_text(path, "# discfw: crossfeed default")
+    assert wait_row(ui, "Crossfeed (bs2b)", lambda r: r.sub == "bs2b Default").sub == "bs2b Default"
+
+    ui.tapt("Bit-perfect direct")
+    assert dsys.get("audio.direct") == "1"
+    until(lambda: read(path) == "", what="eq.dac cleared in bit-perfect direct mode")
+    until(lambda: mpd.dict("replay_gain_status").get("replay_gain_mode") == "off",
+          what="MPD replaygain forced off in direct mode")
+    assert wait_row(ui, "Bit-perfect direct", lambda r: r.sub == "On").active
+
+    ui.tapt("Bit-perfect direct")
+    assert dsys.get("audio.direct") == "0"
+    wait_text(path, "# discfw: crossfeed default", *SD_LINES)
+    until(lambda: mpd.dict("replay_gain_status").get("replay_gain_mode") == "auto",
+          what="MPD replaygain restored after direct mode off")

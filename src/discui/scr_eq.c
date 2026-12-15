@@ -9,7 +9,7 @@
 #include <string.h>
 #include <unistd.h>
 
-enum orow { O_JACK35, O_JACK44, O_SPDIF, O_USB, O_BT, O_BTDEV, O_PER_DEVICE, O_BYPASS, O_BASS, O_TREBLE, O_PRESETS };
+enum orow { O_JACK35, O_JACK44, O_SPDIF, O_USB, O_BT, O_BTDEV, O_PER_DEVICE, O_BYPASS, O_DIRECT, O_CROSSFEED, O_BASS, O_TREBLE, O_PRESETS };
 
 struct btstatus {
 	char name[64], dev[EQ_ID_MAX];
@@ -18,7 +18,7 @@ struct btstatus {
 
 struct outs {
 	lv_obj_t *scr, *list;
-	enum orow rows[11];
+	enum orow rows[13];
 	int n;
 	struct btstatus bt;
 	struct eq_entry *presets;
@@ -75,6 +75,10 @@ const char *eq_active_summary(char *buf, size_t len)
 	struct btstatus bt;
 	char key[16];
 
+	if (set_get_bool("audio.direct")) {
+		snprintf(buf, len, "Direct");
+		return buf;
+	}
 	if (set_get_bool("eq.bypass")) {
 		snprintf(buf, len, "Bypassed");
 		return buf;
@@ -108,6 +112,8 @@ static void build(struct outs *o)
 		o->rows[o->n++] = O_BTDEV;
 	o->rows[o->n++] = O_PER_DEVICE;
 	o->rows[o->n++] = O_BYPASS;
+	o->rows[o->n++] = O_DIRECT;
+	o->rows[o->n++] = O_CROSSFEED;
 	o->rows[o->n++] = O_BASS;
 	o->rows[o->n++] = O_TREBLE;
 	o->rows[o->n++] = O_PRESETS;
@@ -167,6 +173,21 @@ static void outs_row(void *ctx, int idx, struct vrow *r)
 		snprintf(r->sub, sizeof(r->sub), "%s", set_get_bool("eq.bypass") ? "Bypassed" : "Active");
 		r->active = set_get_bool("eq.bypass");
 		break;
+	case O_DIRECT: {
+		bool on = set_get_bool("audio.direct");
+		snprintf(r->text, sizeof(r->text), "Bit-perfect direct");
+		snprintf(r->sub, sizeof(r->sub), "%s", on ? "On" : "Off");
+		r->active = on;
+		break;
+	}
+	case O_CROSSFEED: {
+		static const char *const xlabels[] = { "Off", "bs2b Default", "Chu Moy", "Jan Meier" };
+		enum eq_crossfeed xf = eq_crossfeed_parse(set_get("eq.crossfeed"));
+		snprintf(r->text, sizeof(r->text), "Crossfeed (bs2b)");
+		snprintf(r->sub, sizeof(r->sub), "%s", xlabels[xf]);
+		r->active = xf != EQ_XFEED_OFF && !set_get_bool("audio.direct");
+		break;
+	}
 	case O_BASS: {
 		int v = set_get_int("eq.bass_db");
 		snprintf(r->text, sizeof(r->text), "Bass tilt");
@@ -255,6 +276,16 @@ static void treble_picked(int v, void *ctx)
 	sysc_set("eq.treble_db", buf);
 }
 
+static const char *const xfeed_vals[] = { "off", "default", "cmoy", "jmeier" };
+static const char *const xfeed_labels[] = { "Off", "bs2b Default", "Chu Moy", "Jan Meier" };
+
+static void xfeed_picked(int idx, void *ctx)
+{
+	(void)ctx;
+	if (idx >= 0 && idx < 4)
+		sysc_set("eq.crossfeed", xfeed_vals[idx]);
+}
+
 static void outs_click(void *ctx, int idx)
 {
 	static const char *const keys[] = { [O_JACK35] = "eq.jack35", [O_JACK44] = "eq.jack44", [O_SPDIF] = "eq.spdif", [O_USB] = "eq.usb", [O_BT] = "eq.bt" };
@@ -280,6 +311,12 @@ static void outs_click(void *ctx, int idx)
 		break;
 	case O_BYPASS:
 		sysc_set("eq.bypass", set_get_bool("eq.bypass") ? "0" : "1");
+		break;
+	case O_DIRECT:
+		sysc_set("audio.direct", set_get_bool("audio.direct") ? "0" : "1");
+		break;
+	case O_CROSSFEED:
+		ui_pick("Crossfeed (bs2b)", xfeed_labels, 4, (int)eq_crossfeed_parse(set_get("eq.crossfeed")), xfeed_picked, NULL);
 		break;
 	case O_BASS:
 		ui_number_input("Bass tilt", set_get_int("eq.bass_db"), -4, 4, 1, "dB", bass_picked, NULL);

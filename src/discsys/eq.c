@@ -74,22 +74,24 @@ static int load(const char *id, struct eq_preset *p)
 
 void eq_apply(void)
 {
-	bool bypass = set_get_bool("eq.bypass");
+	bool bypass = set_get_bool("eq.bypass") || set_get_bool("audio.direct");
 	int bass = set_get_int("eq.bass_db");
 	int treble = set_get_int("eq.treble_db");
+	enum eq_crossfeed xfeed = eq_crossfeed_parse(set_get("eq.crossfeed"));
 
 	for (int i = 0; i < (int)G_N_ELEMENTS(outputs); i++) {
 		const char *id = resolve(outputs[i]);
 		char file[16], text[4096] = "";
 		struct eq_preset p;
 		bool have = false;
+		bool want_xf = xfeed != EQ_XFEED_OFF && strcmp(outputs[i], "spdif") != 0;
 
 		if (!bypass) {
 			if (id && id[0] && !load(id, &p))
 				have = true;
-			else if (bass || treble)
+			else if (bass || treble || want_xf)
 				eq_preset_init(&p);
-			if (have || bass || treble) {
+			if (have || bass || treble || want_xf) {
 				if (bass && p.nparam < EQ_MAX_PARAM)
 					p.param[p.nparam++] = (struct eq_filter){ .type = EQ_LSC, .on = true, .fc = 105.0,
 										  .gain = (double)bass, .q = 0.707 };
@@ -101,6 +103,7 @@ void eq_apply(void)
 					if (boost > 0)
 						p.preamp -= boost;
 				}
+				p.crossfeed = want_xf ? xfeed : EQ_XFEED_OFF;
 				if (eq_format(&p, text, sizeof(text)) < 0)
 					text[0] = 0;
 			}

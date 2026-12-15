@@ -16,6 +16,11 @@
 
 enum eq_type { EQ_PK, EQ_LSC, EQ_HSC, EQ_LPQ, EQ_HPQ, EQ_NTYPES };
 
+enum eq_crossfeed { EQ_XFEED_OFF = 0, EQ_XFEED_DEFAULT, EQ_XFEED_CMOY, EQ_XFEED_JMEIER };
+
+enum eq_crossfeed eq_crossfeed_parse(const char *name);
+const char *eq_crossfeed_name(enum eq_crossfeed m);
+
 struct eq_filter {
 	enum eq_type type;
 	bool on;
@@ -28,6 +33,7 @@ struct eq_preset {
 	double band[EQ_BANDS];
 	bool auto_preamp;
 	double preamp;
+	enum eq_crossfeed crossfeed;
 };
 
 extern const double eq_band_fc[EQ_BANDS];
@@ -70,6 +76,9 @@ struct eq_dsp {
 	int pend_nf;
 	struct eq_filter pend_f[EQ_MAX_FILTERS];
 	double pend_db;
+	enum eq_crossfeed xfeed, pend_xfeed;
+	double xf_a0, xf_b1;
+	double xf_z[EQ_MAX_CH];
 	bool pending, fresh;
 	int xf_dir;
 	unsigned xf_left, xf_len;
@@ -78,6 +87,7 @@ struct eq_dsp {
 
 void eq_dsp_init(struct eq_dsp *d, int nch, double fs);
 void eq_dsp_set(struct eq_dsp *d, const struct eq_filter *f, int n, double preamp_db);
+void eq_dsp_set_crossfeed(struct eq_dsp *d, enum eq_crossfeed mode);
 void eq_dsp_reset(struct eq_dsp *d);
 bool eq_dsp_bypass(const struct eq_dsp *d);
 void eq_dsp_run(struct eq_dsp *d, enum eq_fmt fmt, const char *const *src, const int *sstep, char *const *dst, const int *dstep,

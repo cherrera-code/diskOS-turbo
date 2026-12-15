@@ -28,6 +28,7 @@ static void reload(struct eqp *e, bool force)
 	struct eq_preset p;
 	struct stat st;
 	bool exists = !stat(e->path, &st);
+	enum eq_crossfeed xf = EQ_XFEED_OFF;
 	double pre = 0;
 	int n = 0;
 
@@ -44,8 +45,10 @@ static void reload(struct eqp *e, bool force)
 	if (exists && !eq_load_file(e->path, &p)) {
 		n = eq_flatten(&p, true, true, f);
 		pre = eq_preamp_db(&p);
+		xf = p.crossfeed;
 	}
 	eq_dsp_set(&e->dsp, f, n, pre);
+	eq_dsp_set_crossfeed(&e->dsp, xf);
 }
 
 static snd_pcm_sframes_t eq_transfer(snd_pcm_extplug_t *ext, const snd_pcm_channel_area_t *dst_areas, snd_pcm_uframes_t dst_offset,

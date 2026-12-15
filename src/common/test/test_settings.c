@@ -118,6 +118,16 @@ int main(void)
 	CHECK(set_put("eq.treble_db", "-4") == 0);
 	CHECK(set_put("eq.treble_db", "-5") == -2);
 	CHECK(set_put("eq.treble_db", "0") == 0);
+	CHECK(!set_get_bool("audio.direct"));
+	CHECK(set_put("audio.direct", "1") == 0);
+	CHECK(set_get_bool("audio.direct"));
+	CHECK(set_put("audio.direct", "0") == 0);
+	CHECK(!strcmp(set_get("eq.crossfeed"), "off"));
+	CHECK(set_put("eq.crossfeed", "default") == 0);
+	CHECK(set_put("eq.crossfeed", "cmoy") == 0);
+	CHECK(set_put("eq.crossfeed", "jmeier") == 0);
+	CHECK(set_put("eq.crossfeed", "bogus") == -2);
+	CHECK(set_put("eq.crossfeed", "off") == 0);
 
 	f = fopen(path, "w");
 	fprintf(f, "eq.dac=my:Warm\n");

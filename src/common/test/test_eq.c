@@ -284,6 +284,84 @@ static void test_store(void)
 	CHECK(system(path) == 0);
 }
 
+static void test_crossfeed(void)
+{
+	static int32_t in[FRAMES * 2], out[FRAMES * 2];
+	static struct eq_dsp d;
+	struct eq_preset p, q;
+	char text[4096];
+	const struct {
+		enum eq_crossfeed mode;
+		const char *name;
+		double feed_db;
+	} modes[] = {
+		{ EQ_XFEED_DEFAULT, "default", 4.5 },
+		{ EQ_XFEED_CMOY, "cmoy", 6.0 },
+		{ EQ_XFEED_JMEIER, "jmeier", 9.5 },
+	};
+
+	eq_preset_init(&p);
+	CHECK(p.crossfeed == EQ_XFEED_OFF);
+	CHECK(eq_format(&p, text, sizeof(text)) > 0);
+	CHECK(strstr(text, "crossfeed") == NULL);
+
+	for (size_t m = 0; m < sizeof(modes) / sizeof(modes[0]); m++) {
+		p.crossfeed = modes[m].mode;
+		CHECK(eq_format(&p, text, sizeof(text)) > 0);
+		CHECK(strstr(text, "# discfw: crossfeed ") != NULL);
+		CHECK(eq_parse(text, &q) == 10);
+		CHECK(q.crossfeed == modes[m].mode);
+
+		memset(&d, 0, sizeof(d));
+		eq_dsp_init(&d, 2, 48000);
+		eq_dsp_set_crossfeed(&d, modes[m].mode);
+		CHECK(!eq_dsp_bypass(&d));
+
+		/* Mono signal must pass through with zero coloration */
+		sine(in, FRAMES, 100, 0.5);
+		run_s32(&d, in, out, FRAMES);
+		for (size_t i = FRAMES - 1000; i < FRAMES; i++) {
+			double ldiff = fabs((double)out[2 * i] - (double)in[2 * i]) / 2147483648.0;
+			double rdiff = fabs((double)out[2 * i + 1] - (double)in[2 * i + 1]) / 2147483648.0;
+			CHECK(ldiff < 1e-6 && rdiff < 1e-6);
+		}
+
+		/* Hard-panned Left at 50 Hz should bleed to Right per feed_db */
+		eq_dsp_reset(&d);
+		for (size_t i = 0; i < FRAMES; i++) {
+			in[2 * i] = (int32_t)lrint(0.5 * 2147483647.0 * sin(2 * M_PI * 50.0 * i / 48000));
+			in[2 * i + 1] = 0;
+		}
+		run_s32(&d, in, out, FRAMES);
+		double pk_l = 0, pk_r = 0;
+		for (size_t i = FRAMES - 4800; i < FRAMES; i++) {
+			pk_l = fmax(pk_l, fabs(out[2 * i] / 2147483648.0));
+			pk_r = fmax(pk_r, fabs(out[2 * i + 1] / 2147483648.0));
+		}
+		CHECK(pk_r > 0.05);
+		double ratio_db = 20.0 * log10(pk_l / pk_r);
+		CHECK(NEAR(ratio_db, modes[m].feed_db, 0.35));
+
+		/* Hard-panned Left at 10 kHz should keep high stereo separation */
+		eq_dsp_reset(&d);
+		for (size_t i = 0; i < FRAMES; i++) {
+			in[2 * i] = (int32_t)lrint(0.5 * 2147483647.0 * sin(2 * M_PI * 10000.0 * i / 48000));
+			in[2 * i + 1] = 0;
+		}
+		run_s32(&d, in, out, FRAMES);
+		pk_l = pk_r = 0;
+		for (size_t i = FRAMES - 4800; i < FRAMES; i++) {
+			pk_l = fmax(pk_l, fabs(out[2 * i] / 2147483648.0));
+			pk_r = fmax(pk_r, fabs(out[2 * i + 1] / 2147483648.0));
+		}
+		CHECK(pk_r / pk_l < 0.05);
+	}
+
+	eq_dsp_set_crossfeed(&d, EQ_XFEED_OFF);
+	eq_dsp_reset(&d);
+	CHECK(eq_dsp_bypass(&d));
+}
+
 int main(void)
 {
 	test_parse();
@@ -292,5 +370,6 @@ int main(void)
 	test_dsp();
 	test_formats();
 	test_store();
+	test_crossfeed();
 	CHECK_DONE();
 }

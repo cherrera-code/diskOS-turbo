@@ -13,7 +13,7 @@ pytestmark = pytest.mark.ui
 DAWN = "Alpha Band/First Light/01 Dawn.flac"
 LONG = "Long/Long Song.flac"
 MENU = ["Play order", "Queue", "Start radio", "Add to playlist…", "Go to folder", "Lyrics", "Song info", "Cover style", "Sleep timer",
-        "EQ bypass", "Equalizer"]
+        "EQ bypass", "Bit-perfect direct", "Equalizer"]
 ORDERS = {"Sequential": ("1", "0", "0"), "Shuffle": ("1", "1", "0"), "Sequential, no loop": ("0", "0", "0"),
           "Repeat one": ("1", "0", "1"), "Single track": ("0", "0", "1")}
 
@@ -423,5 +423,13 @@ def test_menu_eq_bypass_and_equalizer(stack, ui, mpd, dsys):
     menu(ui, "EQ bypass")
     assert dsys.get("eq.bypass") == "0"
     assert ui.wait_toast(st["toastn"])["toast"] == "EQ active"
+    st = ui.state()
+    menu(ui, "Bit-perfect direct")
+    assert dsys.get("audio.direct") == "1"
+    assert ui.wait_toast(st["toastn"])["toast"] == "Bit-perfect direct ON"
+    st = ui.state()
+    menu(ui, "Bit-perfect direct")
+    assert dsys.get("audio.direct") == "0"
+    assert ui.wait_toast(st["toastn"])["toast"] == "Bit-perfect direct OFF"
     menu(ui, "Equalizer")
     assert ui.state()["nav"] == "home>nowplaying>eq"

@@ -481,7 +481,8 @@ void mpdc_apply_order(void)
 void mpdc_apply_replaygain(void)
 {
 	struct mpd_connection *c = mpdc();
-	enum mpd_replay_gain_mode m = mpd_parse_replay_gain_name(set_get("play.replaygain"));
+	enum mpd_replay_gain_mode m = set_get_bool("audio.direct") ? MPD_REPLAY_OFF
+								  : mpd_parse_replay_gain_name(set_get("play.replaygain"));
 
 	if (c && m != MPD_REPLAY_UNKNOWN && !mpd_run_replay_gain_mode(c, m))
 		mpdc_report("replay_gain_mode");
@@ -490,7 +491,7 @@ void mpdc_apply_replaygain(void)
 void mpdc_apply_crossfade(void)
 {
 	struct mpd_connection *c = mpdc();
-	int secs = set_get_int("play.crossfade_s");
+	int secs = set_get_bool("audio.direct") ? 0 : set_get_int("play.crossfade_s");
 
 	if (secs < 0)
 		secs = 0;
