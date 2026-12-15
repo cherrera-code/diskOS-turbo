@@ -11,6 +11,7 @@
 #define EQ_PREAMP_MIN -30.0
 #define EQ_PREAMP_MAX 12.0
 #define EQ_REF_FS 48000.0
+#define EQ_MAX_DSP_FS 192000.0
 #define EQ_NAME_MAX 64
 #define EQ_ID_MAX 384
 
@@ -89,6 +90,7 @@ void eq_dsp_init(struct eq_dsp *d, int nch, double fs);
 void eq_dsp_set(struct eq_dsp *d, const struct eq_filter *f, int n, double preamp_db);
 void eq_dsp_set_crossfeed(struct eq_dsp *d, enum eq_crossfeed mode);
 void eq_dsp_reset(struct eq_dsp *d);
+bool eq_dsp_rate_guarded(const struct eq_dsp *d);
 bool eq_dsp_bypass(const struct eq_dsp *d);
 void eq_dsp_run(struct eq_dsp *d, enum eq_fmt fmt, const char *const *src, const int *sstep, char *const *dst, const int *dstep,
 		size_t frames);

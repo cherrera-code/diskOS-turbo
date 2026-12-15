@@ -9,6 +9,7 @@ import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
+from .audio_features import FeatureStore
 from .autoeq import deploy_autoeq
 from .ingest import ingest_directory
 from .lyrics import fetch_lyrics_for_directory
@@ -89,6 +90,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp_mix.add_argument("--out-dir", type=Path, default=None, help="Write .m3u files to this local directory")
     sp_mix.add_argument("--takeout", type=Path, default=None, help="Optional Takeout zip/html/json for cold-start affinity")
     sp_mix.add_argument("--no-mpd", action="store_true", help="Skip fetching live MPD catalog")
+    sp_mix.add_argument("--features-db", type=Path, default=None, help="Optional SQLite BPM/energy DB for smooth Daily Mix ordering")
     sp_mix.add_argument("--seed", type=int, default=42, help="Deterministic RNG seed")
     sp_mix.add_argument("--dry-run", action="store_true", help="Print mix summary without writing/pushing")
 
@@ -118,6 +120,13 @@ def build_parser() -> argparse.ArgumentParser:
     sp_lyr.add_argument("--overwrite", action="store_true", help="Overwrite existing .lrc files")
     sp_lyr.add_argument("--synced-only", action="store_true", help="Skip plainLyrics-only results")
     sp_lyr.add_argument("--delay", type=float, default=0.35, help="Sequential request throttle in seconds (default 0.35)")
+
+    sp_feat = sub.add_parser("analyze-features", help="Compute BPM and energy into SQLite and optionally export features.tsv")
+    sp_feat.add_argument("music_dir", type=Path, help="Local directory of music files")
+    sp_feat.add_argument("--db", type=Path, required=True, help="SQLite database path")
+    sp_feat.add_argument("--prefix", default="Music", help="MPD URI prefix (default Music)")
+    sp_feat.add_argument("--export-tsv", type=Path, default=None, help="Optional destination path for features.tsv")
+    sp_feat.add_argument("--workers", type=int, default=4, help="Parallel ffmpeg workers (default 4)")
 
     return p
 
@@ -212,6 +221,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             affinity: AffinityWeights | None = None
             if args.takeout:
                 affinity = compute_affinity(iter_takeout_plays(args.takeout))
+            features = FeatureStore(args.features_db).load_all() if args.features_db else None
 
             playlists = generate_mixes(
                 catalog=catalog,
@@ -219,6 +229,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 favorites=favorites,
                 config=MixConfig(seed=args.seed),
                 affinity=affinity,
+                features=features,
             )
             summary = {pl.name: {"filename": pl.filename, "tracks": len(pl.uris)} for pl in playlists}
             if not args.dry_run:
@@ -290,6 +301,24 @@ def main(argv: Sequence[str] | None = None) -> int:
             delay_s=args.delay,
         )
         print(res.model_dump_json(indent=2))
+        return 0
+
+    if args.command == "analyze-features":
+        store = FeatureStore(args.db)
+        res = store.sync_library(args.music_dir, uri_prefix=args.prefix, workers=args.workers)
+        exported = store.export_tsv(args.export_tsv) if args.export_tsv else 0
+        print(
+            json.dumps(
+                {
+                    "total_files": res.total_files,
+                    "analyzed": res.analyzed,
+                    "skipped_cached": res.skipped_cached,
+                    "errors": res.errors,
+                    "exported_tsv": exported,
+                },
+                indent=2,
+            )
+        )
         return 0
 
     return 2

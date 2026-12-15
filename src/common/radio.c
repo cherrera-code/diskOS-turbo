@@ -4,6 +4,7 @@
 #include <disc/radio.h>
 #include <disc/text.h>
 
+#include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -124,6 +125,116 @@ static void shuffle_pool(struct pool *p, uint32_t *rng)
 	}
 }
 
+struct feat {
+	char *uri;
+	double bpm, energy;
+};
+
+struct feat_tab {
+	struct feat *v;
+	int n, cap;
+};
+
+static int cmp_feat(const void *a, const void *b)
+{
+	return strcmp(((const struct feat *)a)->uri, ((const struct feat *)b)->uri);
+}
+
+static void feat_load(struct feat_tab *ft)
+{
+	FILE *f = fopen(disc_data_path("features.tsv"), "r");
+	char line[768];
+
+	memset(ft, 0, sizeof(*ft));
+	if (!f)
+		return;
+	while (fgets(line, sizeof(line), f)) {
+		size_t len = strlen(line);
+		while (len && (line[len - 1] == '\n' || line[len - 1] == '\r'))
+			line[--len] = 0;
+		char *t1 = strchr(line, '\t');
+		if (!t1 || t1 == line)
+			continue;
+		*t1 = 0;
+		char *t2 = strchr(t1 + 1, '\t');
+		if (!t2)
+			continue;
+		*t2 = 0;
+		double bpm = strtod(t1 + 1, NULL);
+		double energy = strtod(t2 + 1, NULL);
+		if (!isfinite(bpm) || !isfinite(energy) || bpm <= 0)
+			continue;
+		if (ft->n == ft->cap) {
+			int ncap = ft->cap ? ft->cap * 2 : 64;
+			struct feat *nv = realloc(ft->v, (size_t)ncap * sizeof(*nv));
+			if (!nv)
+				break;
+			ft->v = nv;
+			ft->cap = ncap;
+		}
+		ft->v[ft->n].uri = strdup(line);
+		if (!ft->v[ft->n].uri)
+			break;
+		ft->v[ft->n].bpm = bpm;
+		ft->v[ft->n].energy = energy;
+		ft->n++;
+	}
+	fclose(f);
+	if (ft->n > 1)
+		qsort(ft->v, (size_t)ft->n, sizeof(ft->v[0]), cmp_feat);
+}
+
+static void feat_free(struct feat_tab *ft)
+{
+	for (int i = 0; i < ft->n; i++)
+		free(ft->v[i].uri);
+	free(ft->v);
+	memset(ft, 0, sizeof(*ft));
+}
+
+static const struct feat *feat_find(const struct feat_tab *ft, const char *uri)
+{
+	struct feat key;
+
+	if (!ft->n || !uri || !uri[0])
+		return NULL;
+	key.uri = (char *)uri;
+	return bsearch(&key, ft->v, (size_t)ft->n, sizeof(ft->v[0]), cmp_feat);
+}
+
+struct ranked_uri {
+	char *uri;
+	double cost;
+};
+
+static int cmp_ranked(const void *a, const void *b)
+{
+	double ca = ((const struct ranked_uri *)a)->cost, cb = ((const struct ranked_uri *)b)->cost;
+	return ca < cb ? -1 : ca > cb ? 1 : 0;
+}
+
+static void rank_pool_by_features(struct pool *p, const struct feat_tab *ft, const struct feat *seed_f, uint32_t *rng)
+{
+	struct ranked_uri *r;
+
+	if (!seed_f || p->n < 2)
+		return;
+	r = calloc((size_t)p->n, sizeof(*r));
+	if (!r)
+		return;
+	for (int i = 0; i < p->n; i++) {
+		const struct feat *cf = feat_find(ft, p->v[i]);
+		double dist = cf ? fabs(cf->bpm - seed_f->bpm) / 40.0 + fabs(cf->energy - seed_f->energy) * 2.0 : 2.0;
+		double jitter = (xorshift32(rng) & 0xFFFFu) / 65536.0 * 0.08;
+		r[i].uri = p->v[i];
+		r[i].cost = dist + jitter;
+	}
+	qsort(r, (size_t)p->n, sizeof(*r), cmp_ranked);
+	for (int i = 0; i < p->n; i++)
+		p->v[i] = r[i].uri;
+	free(r);
+}
+
 static bool add_blocked(char ***v, int *n, int *cap, const char *uri)
 {
 	if (!uri || !uri[0])
@@ -208,8 +319,15 @@ int radio_pick(const char *db_path, const struct radio_seed *seed, const struct 
 		return -1;
 	}
 
+	struct feat_tab ft;
+	const struct feat *seed_f;
+
+	feat_load(&ft);
+	seed_f = (seed && seed->uri) ? feat_find(&ft, seed->uri) : NULL;
+
 	out->v = calloc((size_t)limit, sizeof(char *));
 	if (!out->v) {
+		feat_free(&ft);
 		for (int t = 0; t < 4; t++)
 			pool_free(&c.tiers[t]);
 		return -1;
@@ -217,6 +335,7 @@ int radio_pick(const char *db_path, const struct radio_seed *seed, const struct 
 
 	for (int t = 0; t < 4 && out->n < limit; t++) {
 		shuffle_pool(&c.tiers[t], &rng);
+		rank_pool_by_features(&c.tiers[t], &ft, seed_f, &rng);
 		for (int i = 0; i < c.tiers[t].n && out->n < limit; i++) {
 			bool dup = false;
 			for (int j = 0; j < out->n; j++)
@@ -231,6 +350,7 @@ int radio_pick(const char *db_path, const struct radio_seed *seed, const struct 
 		}
 	}
 
+	feat_free(&ft);
 	for (int t = 0; t < 4; t++)
 		pool_free(&c.tiers[t]);
 	return out->n;

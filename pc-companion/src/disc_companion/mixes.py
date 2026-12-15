@@ -9,7 +9,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from pathlib import Path
 
-from .models import AffinityWeights, DeviceTarget, HistoryEntry, MixConfig, MixPlaylist, TrackInfo
+from .models import AffinityWeights, DeviceTarget, HistoryEntry, MixConfig, MixPlaylist, TrackFeatures, TrackInfo
 from .takeout import normalize_key, score_track_affinity
 
 
@@ -119,12 +119,52 @@ def _interleave_by_artist(
     return result
 
 
+def _smooth_order_by_features(
+    uris: list[str],
+    cat_by_uri: dict[str, TrackInfo],
+    features: dict[str, TrackFeatures],
+) -> list[str]:
+    """Reorder selected tracks greedily for smooth BPM/energy transitions and artist spacing."""
+    if len(uris) < 3:
+        return uris
+    covered = [u for u in uris if u in features]
+    if len(covered) < 2:
+        return uris
+
+    remaining = list(uris)
+    ordered = [remaining.pop(0)]
+    while remaining:
+        cur_uri = ordered[-1]
+        cur_f = features.get(cur_uri)
+        cur_t = cat_by_uri.get(cur_uri)
+        cur_artist = normalize_key(cur_t.effective_artist) if cur_t else ""
+
+        best_idx = 0
+        best_cost = float("inf")
+        for i, cand_uri in enumerate(remaining):
+            cand_f = features.get(cand_uri)
+            cand_t = cat_by_uri.get(cand_uri)
+            cand_artist = normalize_key(cand_t.effective_artist) if cand_t else ""
+            same_artist = 2.5 if (cur_artist and cand_artist == cur_artist) else 0.0
+            if cur_f is not None and cand_f is not None:
+                cost = abs(cur_f.bpm - cand_f.bpm) / 40.0 + abs(cur_f.energy - cand_f.energy) * 2.0 + same_artist
+            else:
+                cost = 1.5 + same_artist
+            cost += i * 1e-4
+            if cost < best_cost:
+                best_cost = cost
+                best_idx = i
+        ordered.append(remaining.pop(best_idx))
+    return ordered
+
+
 def generate_mixes(
     catalog: list[TrackInfo],
     history: list[HistoryEntry],
     favorites: list[str],
     config: MixConfig | None = None,
     affinity: AffinityWeights | None = None,
+    features: dict[str, TrackFeatures] | None = None,
 ) -> list[MixPlaylist]:
     """Synthesize Daily Mix, Heavy Rotation, Forgotten Gems, and Favorites .m3u playlists."""
     cfg = config or MixConfig()
@@ -222,6 +262,8 @@ def generate_mixes(
 
     scored_daily.sort(key=lambda item: (-item[1], item[0].uri))
     daily_uris = _interleave_by_artist(scored_daily, cfg.daily_mix_size, rng)
+    if features:
+        daily_uris = _smooth_order_by_features(daily_uris, cat_by_uri, features)
 
     return [
         MixPlaylist(name="Daily Mix", filename="Daily Mix.m3u", uris=daily_uris),

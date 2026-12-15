@@ -598,8 +598,15 @@ void eq_dsp_reset(struct eq_dsp *d)
 	d->fresh = true;
 }
 
+bool eq_dsp_rate_guarded(const struct eq_dsp *d)
+{
+	return d->fs > EQ_MAX_DSP_FS;
+}
+
 bool eq_dsp_bypass(const struct eq_dsp *d)
 {
+	if (eq_dsp_rate_guarded(d))
+		return true;
 	return !d->nf && d->xfeed == EQ_XFEED_OFF && !d->pending && !d->xf_left && !d->pre.left && d->pre.cur == 1.0;
 }
 

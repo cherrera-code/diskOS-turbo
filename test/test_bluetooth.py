@@ -84,18 +84,32 @@ def test_header_tap_searches_when_on(ui):
 def test_title_menu_toggles_bluetooth(stack, ui, dsys):
     ui.goto("bluetooth")
     tap_title(ui, "Bluetooth")
-    assert ui.rows().texts() == ["Search for devices", "Turn Bluetooth on"]
+    assert ui.rows().texts() == ["Search for devices", "Turn Bluetooth on", "LDAC quality"]
     mark = stack.watch.mark()
     ui.tapt("Turn Bluetooth on")
     stack.watch.wait("set", lambda kv: kv["key"] == "bt.enabled" and kv["val"] == "1", since=mark)
     until(lambda: header(ui)[0] == "Bluetooth on", what="header on")
     tap_title(ui, "Bluetooth")
-    assert ui.rows().texts() == ["Search for devices", "Turn Bluetooth off"]
+    assert ui.rows().texts() == ["Search for devices", "Turn Bluetooth off", "LDAC quality"]
     mark = stack.watch.mark()
     ui.tapt("Turn Bluetooth off")
     stack.watch.wait("set", lambda kv: kv["key"] == "bt.enabled" and kv["val"] == "0", since=mark)
     assert dsys.get("bt.enabled") == "0"
     until(lambda: header(ui)[0] == "Bluetooth is off", what="header off")
+
+
+def test_title_menu_ldac_quality(stack, ui, dsys):
+    ui.goto("bluetooth")
+    for label, val in [("High (990 kbps)", "high"), ("Standard (660 kbps)", "standard"),
+                       ("Adaptive (330–990 kbps)", "abr")]:
+        tap_title(ui, "Bluetooth")
+        ui.tapt("LDAC quality")
+        st = ui.state()
+        assert (st["modalk"], st["modalt"]) == ("pick", "LDAC quality")
+        mark = stack.watch.mark()
+        ui.tapt(label)
+        stack.watch.wait("set", lambda kv: kv["key"] == "bt.ldac_quality" and kv["val"] == val, since=mark)
+        assert dsys.get("bt.ldac_quality") == val
 
 
 def test_title_menu_search(ui):

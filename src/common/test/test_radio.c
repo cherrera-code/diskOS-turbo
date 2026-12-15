@@ -112,6 +112,23 @@ int main(void)
 	/* Missing DB returns -1 cleanly */
 	CHECK(radio_pick("/tmp/does-not-exist-mpd-db", &seed, &opts3, &out) == -1);
 
+	/* features.tsv prioritizes acoustic BPM/energy matches within tier */
+	char feat_path[320];
+	snprintf(feat_path, sizeof(feat_path), "%s/features.tsv", dir);
+	f = fopen(feat_path, "w");
+	CHECK(f != NULL);
+	fputs("Lib/seed.flac\t120.0\t0.700\n"
+	      "Lib/genre1.flac\t175.0\t0.150\n"
+	      "Lib/genre2.flac\t122.0\t0.710\n",
+	      f);
+	fclose(f);
+	struct radio_opts opts_feat = { .limit = 2, .anti_repeat_recent = 0, .rng_seed = 42 };
+	CHECK(radio_pick(db_path, &seed, &opts_feat, &out) == 2);
+	CHECK(!strcmp(out.v[0], "Lib/genre2.flac"));
+	CHECK(!strcmp(out.v[1], "Lib/genre1.flac"));
+	radio_list_free(&out);
+
+	unlink(feat_path);
 	unlink(db_path);
 	unlink(hist_path);
 	rmdir(dir);

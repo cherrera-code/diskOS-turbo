@@ -37,7 +37,7 @@ static int fda = -1, fdc = -1;
 static int rate_code = -1;
 static int vol = VOL_DEFAULT, volpct = -1, balance;
 static int muted = -1;
-static int filter_applied = -1, dre_applied = -1;
+static int filter_applied = -1, dre_applied = -1, mode_applied = -1;
 static long long release_at, off_at, idle_since;
 static bool powered_down, spdif;
 
@@ -144,6 +144,22 @@ static void dac_filter_dre(void)
 		dre_applied = dre;
 }
 
+static int dac_mode(int mode)
+{
+	if (mode != CS43131_MODE_PCM && mode != CS43131_MODE_DOP)
+		return -1;
+	if (powered_down)
+		return -1;
+	if (mode == mode_applied)
+		return 0;
+	dac_mute(1);
+	if (set_u8(fda, CS43131A_SET_MODE, mode, "A mode") || set_u8(fdc, CS43131C_SET_MODE, mode, "C mode"))
+		return -1;
+	mode_applied = mode;
+	syslog(LOG_INFO, "DAC mode: %s", mode == CS43131_MODE_DOP ? "DoP" : "PCM");
+	return 0;
+}
+
 static int dac_open(void)
 {
 	if (fda >= 0)
@@ -160,6 +176,7 @@ static int dac_open(void)
 	rate_code = -1;
 	filter_applied = INIT_FILTER;
 	dre_applied = -1;
+	mode_applied = CS43131_MODE_PCM;
 	return dac_mute(1);
 }
 
@@ -196,8 +213,11 @@ static int dac_off(void)
 	off_at = idle_since = 0;
 	if (powered_down)
 		return 0;
+	if (mode_applied == CS43131_MODE_DOP)
+		dac_mode(CS43131_MODE_PCM);
 	dac_mute(1);
 	rate_code = -1;
+	mode_applied = -1;
 	close(fda);
 	close(fdc);
 	fda = fdc = -1;
@@ -218,6 +238,7 @@ static void dac_status(struct kvbuf *b)
 	kv_int(b, "jack35", jack_35());
 	kv_int(b, "jack44", jack_44());
 	kv_int(b, "jack44mv", jack_44_mv());
+	kv_str(b, "mode", mode_applied == CS43131_MODE_DOP ? "dop" : "pcm");
 }
 
 static void apply_spdif(void)
@@ -376,9 +397,15 @@ static void handle(struct client *cl, char *line)
 		r = 0;
 	} else if (!strcmp(cmd, "release")) {
 		idle_since = now_ms();
+		if (mode_applied == CS43131_MODE_DOP)
+			dac_mode(CS43131_MODE_PCM);
 		release_at = muted ? 0 : idle_since + RELEASE_MS;
 		schedule_off();
 		r = 0;
+	} else if (!strcmp(cmd, "mode") && (!strcmp(arg, "pcm") || !strcmp(arg, "dop"))) {
+		release_at = 0;
+		r = spdif ? -1 : dac_mode(arg[0] == 'd' ? CS43131_MODE_DOP : CS43131_MODE_PCM);
+		dac_changed = true;
 	} else if (!strcmp(cmd, "rate")) {
 		release_at = off_at = idle_since = 0;
 		r = spdif ? -1 : dac_rate(strtoul(arg, NULL, 10));

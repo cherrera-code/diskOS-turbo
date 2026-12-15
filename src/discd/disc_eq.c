@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <syslog.h>
 
 #define CHECKS_PER_S 20
 
@@ -96,6 +97,9 @@ static int eq_hw_params(snd_pcm_extplug_t *ext, snd_pcm_hw_params_t *params)
 		return -EINVAL;
 	}
 	eq_dsp_init(&e->dsp, ext->channels, ext->rate);
+	if (eq_dsp_rate_guarded(&e->dsp))
+		syslog(LOG_INFO, "disc_eq: %u Hz exceeds %u Hz CPU guard, bypassing DSP", ext->rate,
+		       (unsigned)EQ_MAX_DSP_FS);
 	reload(e, true);
 	return 0;
 }

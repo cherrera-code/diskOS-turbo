@@ -662,21 +662,45 @@ static void bt_click(void *ctx, int idx)
 
 static const struct vlist_ops bt_ops = { .count = bt_count, .row = bt_row, .click = bt_click, .hold = bt_hold };
 
+static const char *const ldac_vals[] = { "abr", "high", "standard", "mobile" };
+static const char *const ldac_labels[] = {
+	"Adaptive (330–990 kbps)",
+	"High (990 kbps)",
+	"Standard (660 kbps)",
+	"Mobile (330 kbps)",
+};
+
+static void bt_ldac_picked(int idx, void *ctx)
+{
+	char msg[64];
+
+	(void)ctx;
+	if (idx < 0 || idx >= 4)
+		return;
+	sysc_set("bt.ldac_quality", ldac_vals[idx]);
+	snprintf(msg, sizeof(msg), "LDAC: %s", ldac_labels[idx]);
+	ui_toast(msg);
+}
+
 static void bt_title_picked(int idx, void *ctx)
 {
 	(void)ctx;
 	if (idx == 0) {
 		send_simple("bt scan 20");
 		ui_toast("Searching for 20 s…");
-	} else {
+	} else if (idx == 1) {
 		sysc_set("bt.enabled", set_get_bool("bt.enabled") ? "0" : "1");
+	} else if (idx == 2) {
+		int cur = set_get_enum("bt.ldac_quality");
+		ui_pick("LDAC quality", ldac_labels, 4, cur >= 0 ? cur : 0, bt_ldac_picked, NULL);
 	}
 }
 
 static void bt_title(lv_event_t *e)
 {
-	const char *items[] = { "Search for devices", set_get_bool("bt.enabled") ? "Turn Bluetooth off" : "Turn Bluetooth on" };
-	ui_menu("Bluetooth", items, 2, bt_title_picked, lv_event_get_user_data(e));
+	const char *items[] = { "Search for devices", set_get_bool("bt.enabled") ? "Turn Bluetooth off" : "Turn Bluetooth on",
+				"LDAC quality" };
+	ui_menu("Bluetooth", items, 3, bt_title_picked, lv_event_get_user_data(e));
 }
 
 static void bt_tick(lv_timer_t *t)

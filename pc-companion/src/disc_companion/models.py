@@ -52,6 +52,16 @@ class TrackInfo(BaseModel):
         return self.artist or self.album_artist
 
 
+class TrackFeatures(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    uri: str = Field(min_length=1)
+    bpm: float = Field(ge=20.0, le=300.0)
+    energy: float = Field(ge=0.0, le=1.0)
+    mtime: float = Field(default=0.0, ge=0.0)
+    size: int = Field(default=0, ge=0)
+
+
 class PlayerStatus(BaseModel):
     model_config = ConfigDict(frozen=True)
 

@@ -362,6 +362,35 @@ static void test_crossfeed(void)
 	CHECK(eq_dsp_bypass(&d));
 }
 
+static void test_rate_guard(void)
+{
+	static int32_t in[256 * 2], out[256 * 2];
+	static struct eq_dsp d;
+	struct eq_filter pk = { EQ_PK, true, 1000, -6, 1 };
+
+	for (size_t i = 0; i < 256 * 2; i++)
+		in[i] = (int32_t)((i + 1) * 1234567);
+
+	memset(&d, 0, sizeof(d));
+	eq_dsp_init(&d, 2, 192000);
+	eq_dsp_set(&d, &pk, 1, -2);
+	eq_dsp_set_crossfeed(&d, EQ_XFEED_DEFAULT);
+	CHECK(!eq_dsp_rate_guarded(&d));
+	CHECK(!eq_dsp_bypass(&d));
+
+	eq_dsp_init(&d, 2, 352800);
+	CHECK(eq_dsp_rate_guarded(&d));
+	CHECK(eq_dsp_bypass(&d));
+	run_s32(&d, in, out, 256);
+	CHECK(!memcmp(in, out, sizeof(in)));
+
+	eq_dsp_init(&d, 2, 384000);
+	CHECK(eq_dsp_rate_guarded(&d));
+	CHECK(eq_dsp_bypass(&d));
+	run_s32(&d, in, out, 256);
+	CHECK(!memcmp(in, out, sizeof(in)));
+}
+
 int main(void)
 {
 	test_parse();
@@ -371,5 +400,6 @@ int main(void)
 	test_formats();
 	test_store();
 	test_crossfeed();
+	test_rate_guard();
 	CHECK_DONE();
 }
