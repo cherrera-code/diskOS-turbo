@@ -8,7 +8,7 @@ import time
 from .proto import ProtocolError
 from .ui import SIGNATURE, UIError
 
-DENY = ["Power off", "Reboot", "Restart", "Back to player", "USB storage", "USB DAC", "Bluetooth receiver",
+DENY = ["Power off", "Reboot", "Restart", "Back to player", "USB storage", "USB DAC", "Bluetooth receiver", "BT RX",
         "AirPlay receiver", "Reset all settings", "Reset library database", "Rescan all files", "Forget", "Delete",
         "Clear queue", "Remove", "Font size", "Accent color"]
 PIN_KEYS = ("power.battery", "lock.enabled", "play.sleep_action", "play.through_folders", "ui.start_screen")

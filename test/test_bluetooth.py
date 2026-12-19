@@ -1,4 +1,6 @@
 
+import os
+
 import pytest
 
 from harness.util import until
@@ -52,10 +54,23 @@ def open_device_menu(ui):
 def test_bluetooth_lists_connected_headset(ui):
     ui.goto("bluetooth")
     rows = ui.rows()
-    assert rows.texts() == ["Bluetooth is off", HEADSET]
+    assert rows.texts() == ["Bluetooth is off", "Bluetooth receiver", HEADSET]
     assert rows[0].sub == "Tap to turn on"
-    assert rows[1].sub == "Connected · aptX HD · battery 60%"
-    assert rows[1].active and rows.hold
+    assert rows[1].sub == "Stream audio from phone"
+    assert rows[2].sub == "Connected · aptX HD · battery 60%"
+    assert rows[2].active and rows.hold
+
+
+def test_bluetooth_receiver_row_restarts_into_btrx(stack, ui):
+    ui.goto("bluetooth")
+    stack.expect_exit["discsys"] = True
+    mark = stack.watch.mark()
+    ui.tap_row("Bluetooth receiver")
+    assert stack.watch.wait("shutdown", since=mark)["reboot"] == "1"
+    ui.wait(lambda s: s["shutdown"] == 1, what="shutdown overlay")
+    assert stack.procs["discsys"].p.wait(10) == 0
+    with open(os.path.join(stack.data, "mode.next")) as f:
+        assert f.read() == "btrx\n"
 
 
 @BT_ON
@@ -158,7 +173,7 @@ def test_tap_disconnected_headset_reconnects(stack, ui, mpd):
     open_device_menu(ui)
     ui.tapt("Disconnect")
     wait_output(mpd, "DAC")
-    r = ui.rows()[1]
+    r = row(ui, HEADSET)
     assert (r.text, r.active) == (HEADSET, False)
     ui.tap_row(HEADSET)
     assert ui.state()["modal"] == 0

@@ -7,7 +7,7 @@
 
 #define OPEN_PX 80
 
-static lv_obj_t *shade, *song, *title, *artist, *play_lbl, *wifi, *bt, *chg, *vol, *bright, *info;
+static lv_obj_t *shade, *song, *title, *artist, *play_lbl, *wifi, *bt, *chg, *btrx, *vol, *bright, *info;
 static bool open_;
 
 static void style_toggle(lv_obj_t *b, bool on)
@@ -150,6 +150,13 @@ static void go(lv_event_t *e)
 	nav_open(lv_event_get_user_data(e), NULL);
 }
 
+static void on_btrx(lv_event_t *e)
+{
+	(void)e;
+	shade_close();
+	sysc_send("mode btrx");
+}
+
 static void vol_changed(lv_event_t *e)
 {
 	sysc_send("vol %d", (int)lv_slider_get_value(lv_event_get_target_obj(e)));
@@ -243,10 +250,20 @@ void shade_init(void)
 	vol = slider(168, LV_SYMBOL_VOLUME_MAX, 0, 100, vol_changed, LV_EVENT_VALUE_CHANGED);
 	bright = slider(204, LV_SYMBOL_IMAGE, 1, 40, bright_changed, LV_EVENT_RELEASED);
 
-	r = row(240, 220, 56);
-	wifi = small_button(r, LV_SYMBOL_WIFI, 56, ctl, (void *)3);
-	bt = small_button(r, LV_SYMBOL_BLUETOOTH, 56, ctl, (void *)4);
-	chg = small_button(r, LV_SYMBOL_CHARGE, 56, ctl, (void *)5);
+	r = row(240, 272, 54);
+	wifi = small_button(r, LV_SYMBOL_WIFI, 52, ctl, (void *)3);
+	bt = small_button(r, LV_SYMBOL_BLUETOOTH, 52, ctl, (void *)4);
+	chg = small_button(r, LV_SYMBOL_CHARGE, 52, ctl, (void *)5);
+	btrx = lv_button_create(r);
+	lv_obj_set_size(btrx, 68, 52);
+	lv_obj_set_style_radius(btrx, LV_RADIUS_CIRCLE, 0);
+	lv_obj_set_style_shadow_width(btrx, 0, 0);
+	lv_obj_set_style_pad_all(btrx, 0, 0);
+	lv_obj_set_style_bg_color(btrx, lv_color_hex(0x333333), 0);
+	lv_obj_add_event_cb(btrx, on_btrx, LV_EVENT_CLICKED, NULL);
+	lv_obj_t *btrx_lbl = ui_label(btrx, &lv_font_montserrat_16, "BT RX");
+	lv_obj_set_style_text_color(btrx_lbl, lv_color_white(), 0);
+	lv_obj_center(btrx_lbl);
 	for (int i = 0; i < 2; i++) {
 		lv_obj_add_event_cb(i ? bt : wifi, radio_hold, LV_EVENT_PRESSED, NULL);
 		lv_obj_add_event_cb(i ? bt : wifi, radio_hold, LV_EVENT_LONG_PRESSED, NULL);

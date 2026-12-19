@@ -471,7 +471,7 @@ static void bt_refresh(struct bt *b)
 
 static int bt_count(void *ctx)
 {
-	return 1 + ((struct bt *)ctx)->n;
+	return 2 + ((struct bt *)ctx)->n;
 }
 
 static void bt_row(void *ctx, int idx, struct vrow *r)
@@ -489,7 +489,13 @@ static void bt_row(void *ctx, int idx, struct vrow *r)
 		}
 		return;
 	}
-	struct dev *d = &b->v[idx - 1];
+	if (idx == 1) {
+		r->icon = LV_SYMBOL_AUDIO;
+		snprintf(r->text, sizeof(r->text), "Bluetooth receiver");
+		snprintf(r->sub, sizeof(r->sub), "Stream audio from phone");
+		return;
+	}
+	struct dev *d = &b->v[idx - 2];
 	r->icon = LV_SYMBOL_BLUETOOTH;
 	r->active = d->connected;
 	snprintf(r->text, sizeof(r->text), "%s", d->name);
@@ -615,9 +621,9 @@ static void bt_hold(void *ctx, int idx)
 	char codec[48];
 	int n = 0;
 
-	if (idx == 0)
+	if (idx <= 1)
 		return;
-	b->target = idx - 1;
+	b->target = idx - 2;
 	d = &b->v[b->target];
 	b->acts[n] = BT_CONNECT;
 	items[n++] = d->connected ? "Disconnect" : d->paired ? "Connect" : "Pair and connect";
@@ -649,7 +655,11 @@ static void bt_click(void *ctx, int idx)
 		}
 		return;
 	}
-	b->target = idx - 1;
+	if (idx == 1) {
+		sysc_send("mode btrx");
+		return;
+	}
+	b->target = idx - 2;
 	d = &b->v[b->target];
 	if (d->connected) {
 		bt_hold(b, idx);

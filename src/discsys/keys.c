@@ -96,6 +96,17 @@ bool action_run(const char *a)
 
 	if (!strcmp(a, "none"))
 		return true;
+	if (!strcmp(a, "btrx")) {
+		char err[96] = "";
+		const char *target = sys.mode == MODE_BTRX ? "player" : sys.mode == MODE_PLAYER ? "btrx" : NULL;
+		if (!target) {
+			ev_toast("Switch to player mode first");
+			return true;
+		}
+		if (mode_request(target, "", err, sizeof(err)))
+			ev_toast(err);
+		return true;
+	}
 	if (sys.mode == MODE_BTRX && (!strcmp(a, "play_pause") || !strcmp(a, "next") || !strcmp(a, "prev"))) {
 		bt_rx_action(a);
 	} else if (sys.mode == MODE_BTRX && (!strncmp(a, "seek_", 5) || !strcmp(a, "order") || !strcmp(a, "favorite") || !strcmp(a, "start_radio"))) {

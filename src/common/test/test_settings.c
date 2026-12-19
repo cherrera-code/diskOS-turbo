@@ -77,6 +77,11 @@ int main(void)
 	CHECK(!strcmp(set_get("keys.power.double.on"), "start_radio"));
 	CHECK(set_put("keys.power.double.on", "favorite") == 0);
 	CHECK(set_put("keys.power.double.off", "start_radio") == 0);
+	CHECK(set_put("keys.play.long.on", "btrx") == 0);
+	CHECK(!strcmp(set_get("keys.play.long.on"), "btrx"));
+	CHECK(set_choice_label(set_lookup("keys.play.long.on"), set_choice_index(set_lookup("keys.play.long.on"), "btrx"), buf, sizeof(buf)) &&
+	      !strcmp(buf, "Bluetooth receiver"));
+	CHECK(set_put("keys.play.long.on", "favorite") == 0);
 	CHECK(!set_get_bool("play.autoplay_radio"));
 	CHECK(set_put("play.autoplay_radio", "1") == 0);
 	CHECK(set_get_bool("play.autoplay_radio"));

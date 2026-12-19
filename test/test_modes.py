@@ -212,3 +212,49 @@ def test_usbdac_volume_slider(stack, ui, dsys):
     ui.tap(s.x + s.w * 3 // 10, s.y)
     stack.watch.wait("vol", since=mark)
     assert 70 <= int(dsys.state()["vol"]) <= 90
+
+
+def test_shade_btrx_button_restarts_into_btrx(stack, ui):
+    ui.swipe(180, 6, 180, 200)
+    assert ui.state()["shade"] == 1
+    buttons = [t for t in ui.targets() if t.kind == "button"]
+    btrx = next(t for t in buttons if t.text == "BT RX")
+    assert btrx.w >= 48 and btrx.h >= 48
+    for other in buttons:
+        if other is btrx:
+            continue
+        x_overlap = abs(btrx.x - other.x) * 2 < (btrx.w + other.w)
+        y_overlap = abs(btrx.y - other.y) * 2 < (btrx.h + other.h)
+        assert not (x_overlap and y_overlap), (btrx, other)
+    stack.expect_exit["discsys"] = True
+    mark = stack.watch.mark()
+    ui.tap(btrx.x, btrx.y)
+    assert stack.watch.wait("shutdown", since=mark)["reboot"] == "1"
+    st = ui.wait(lambda s: s["shutdown"] == 1, what="shutdown overlay")
+    assert st["shade"] == 0
+    assert stack.procs["discsys"].p.wait(10) == 0
+    with open(os.path.join(stack.data, "mode.next")) as f:
+        assert f.read() == "btrx\n"
+
+
+def test_btrx_key_action_toggles_from_player_to_btrx(stack, dsys):
+    dsys.set("keys.play.long.on", "btrx")
+    assert dsys.get("keys.play.long.on") == "btrx"
+    stack.expect_exit["discsys"] = True
+    mark = stack.watch.mark()
+    dsys.cmd("key", "play", "long")
+    assert stack.watch.wait("shutdown", since=mark)["reboot"] == "1"
+    assert stack.procs["discsys"].p.wait(10) == 0
+    with open(os.path.join(stack.data, "mode.next")) as f:
+        assert f.read() == "btrx\n"
+
+
+@pytest.mark.stack(mode="btrx", files={"data/mode.next": "btrx\n"})
+def test_btrx_key_action_toggles_from_btrx_to_player(stack, dsys):
+    dsys.set("keys.play.long.on", "btrx")
+    stack.expect_exit["discsys"] = True
+    mark = stack.watch.mark()
+    dsys.cmd("key", "play", "long")
+    assert stack.watch.wait("shutdown", since=mark)["reboot"] == "1"
+    assert stack.procs["discsys"].p.wait(10) == 0
+    assert not os.path.exists(os.path.join(stack.data, "mode.next"))
