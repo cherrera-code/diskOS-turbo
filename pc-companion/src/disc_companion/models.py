@@ -106,11 +106,16 @@ class MixConfig(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     daily_mix_size: int = Field(default=30, ge=1, le=500)
+    discovery_mix_size: int = Field(default=30, ge=1, le=500)
+    mood_mix_size: int = Field(default=30, ge=1, le=500)
     heavy_rotation_size: int = Field(default=25, ge=1, le=500)
     forgotten_gems_size: int = Field(default=25, ge=1, le=500)
     forgotten_min_age_days: int = Field(default=30, ge=1)
     recent_exclude_count: int = Field(default=15, ge=0)
-    seed: int = 42
+    discovery_ratio: float = Field(default=0.30, ge=0.0, le=1.0)
+    adaptive_forgotten: bool = False
+    seed: int | Literal["daily"] = 42
+    salt: int = Field(default=0, ge=0)
     now_ts: int | None = None
 
 

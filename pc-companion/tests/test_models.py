@@ -42,7 +42,17 @@ def test_mix_playlist_to_m3u_and_config_bounds():
     pl = MixPlaylist(name="Favorites", filename="Favorites.m3u", uris=["a.flac", "b.flac"])
     assert pl.to_m3u() == "#EXTM3U\na.flac\nb.flac\n"
 
+    cfg = MixConfig(seed="daily", salt=2, discovery_ratio=0.30, adaptive_forgotten=True)
+    assert cfg.seed == "daily"
+    assert cfg.salt == 2
+    assert cfg.discovery_ratio == 0.30
+    assert cfg.adaptive_forgotten is True
+
     with pytest.raises(ValidationError):
         MixConfig(daily_mix_size=0)
+    with pytest.raises(ValidationError):
+        MixConfig(discovery_ratio=1.5)
+    with pytest.raises(ValidationError):
+        MixConfig(salt=-1)
     with pytest.raises(ValidationError):
         PlayerStatus(volume=150)

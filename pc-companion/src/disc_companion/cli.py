@@ -17,8 +17,12 @@ from .mixes import (
     generate_mixes,
     load_favorites_txt,
     load_history_tsv,
+    pull_catalog_usb,
     pull_device_data,
+    pull_device_data_usb,
     push_playlists,
+    push_playlists_usb,
+    resolve_seed,
     write_playlists,
 )
 from .models import AffinityWeights, DeviceTarget, MixConfig
@@ -83,15 +87,20 @@ def build_parser() -> argparse.ArgumentParser:
     sp_pl.add_argument("--push-empty", action="store_true", help="Also emit/push playlists with 0 matched tracks")
 
     sp_mix = sub.add_parser("mixes", help="Synthesize deterministic .m3u mixes from DISC history & favorites")
+    sp_mix.add_argument("--transport", choices=["ssh", "usb"], default="ssh", help="Device transport for pull/push/catalog (default ssh)")
+    sp_mix.add_argument("--disc-sh", type=Path, default=None, help="Optional path to scripts/disc-sh for --transport usb")
     sp_mix.add_argument("--history", type=Path, default=None, help="Local path to history.tsv")
     sp_mix.add_argument("--favorites", type=Path, default=None, help="Local path to favorites.txt")
-    sp_mix.add_argument("--pull", action="store_true", help="Pull history.tsv & favorites.txt from DISC via SCP")
-    sp_mix.add_argument("--push", action="store_true", help="Push generated .m3u playlists to DISC via SCP")
+    sp_mix.add_argument("--pull", action="store_true", help="Pull history.tsv & favorites.txt from DISC via SSH or USB")
+    sp_mix.add_argument("--push", action="store_true", help="Push generated .m3u playlists to DISC via SSH or USB")
     sp_mix.add_argument("--out-dir", type=Path, default=None, help="Write .m3u files to this local directory")
     sp_mix.add_argument("--takeout", type=Path, default=None, help="Optional Takeout zip/html/json for cold-start affinity")
     sp_mix.add_argument("--no-mpd", action="store_true", help="Skip fetching live MPD catalog")
-    sp_mix.add_argument("--features-db", type=Path, default=None, help="Optional SQLite BPM/energy DB for smooth Daily Mix ordering")
-    sp_mix.add_argument("--seed", type=int, default=42, help="Deterministic RNG seed")
+    sp_mix.add_argument("--features-db", type=Path, default=None, help="Optional SQLite BPM/energy DB for smooth ordering and mood mixes")
+    sp_mix.add_argument("--seed", default="42", help="Deterministic RNG seed (integer or 'daily' for local YYYYMMDD)")
+    sp_mix.add_argument("--salt", type=int, default=0, help="Remix salt mixed into RNG seed (default 0)")
+    sp_mix.add_argument("--discovery-ratio", type=float, default=0.30, help="Unplayed discovery ratio in Daily Mix (default 0.30)")
+    sp_mix.add_argument("--adaptive-forgotten", action="store_true", help="Fall back to older played tracks in Forgotten Gems when none exceed min age")
     sp_mix.add_argument("--dry-run", action="store_true", help="Print mix summary without writing/pushing")
 
     sp_to = sub.add_parser("seed-takeout", help="Parse Google Takeout YouTube Music history for cold-start affinity")
@@ -208,7 +217,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         try:
             tmp_path = Path(tmp_dir_ctx.name) if tmp_dir_ctx else None
             if args.pull and tmp_path is not None:
-                pulled_h, pulled_f = pull_device_data(target, tmp_path / "pulled")
+                if args.transport == "usb":
+                    pulled_h, pulled_f = pull_device_data_usb(target, tmp_path / "pulled", disc_sh_path=args.disc_sh)
+                else:
+                    pulled_h, pulled_f = pull_device_data(target, tmp_path / "pulled")
                 hist_path = hist_path or pulled_h
                 fav_path = fav_path or pulled_f
 
@@ -216,18 +228,27 @@ def main(argv: Sequence[str] | None = None) -> int:
             favorites = load_favorites_txt(fav_path) if fav_path else []
             catalog = []
             if not args.no_mpd:
-                with DiscMpdClient(target) as mpd:
-                    catalog = mpd.list_catalog()
+                if args.transport == "usb":
+                    catalog = pull_catalog_usb(disc_sh_path=args.disc_sh)
+                else:
+                    with DiscMpdClient(target) as mpd:
+                        catalog = mpd.list_catalog()
             affinity: AffinityWeights | None = None
             if args.takeout:
                 affinity = compute_affinity(iter_takeout_plays(args.takeout))
             features = FeatureStore(args.features_db).load_all() if args.features_db else None
 
+            resolved_seed = resolve_seed(args.seed)
             playlists = generate_mixes(
                 catalog=catalog,
                 history=history,
                 favorites=favorites,
-                config=MixConfig(seed=args.seed),
+                config=MixConfig(
+                    seed=resolved_seed,
+                    salt=args.salt,
+                    discovery_ratio=args.discovery_ratio,
+                    adaptive_forgotten=args.adaptive_forgotten,
+                ),
                 affinity=affinity,
                 features=features,
             )
@@ -237,8 +258,22 @@ def main(argv: Sequence[str] | None = None) -> int:
                     write_playlists(playlists, args.out_dir)
                 if args.push:
                     push_dir = args.out_dir or (tmp_path / "out" if tmp_path else Path.cwd())
-                    push_playlists(playlists, target, push_dir)
-            print(json.dumps({"dry_run": args.dry_run, "playlists": summary}, indent=2))
+                    if args.transport == "usb":
+                        push_playlists_usb(playlists, target, push_dir, disc_sh_path=args.disc_sh)
+                    else:
+                        push_playlists(playlists, target, push_dir)
+            print(
+                json.dumps(
+                    {
+                        "dry_run": args.dry_run,
+                        "transport": args.transport,
+                        "seed": resolved_seed,
+                        "salt": args.salt,
+                        "playlists": summary,
+                    },
+                    indent=2,
+                )
+            )
         finally:
             if tmp_dir_ctx is not None:
                 tmp_dir_ctx.cleanup()
