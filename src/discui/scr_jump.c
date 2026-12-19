@@ -3,15 +3,18 @@
 
 #include <disc/history.h>
 #include <disc/kv.h>
+#include <disc/mix.h>
 #include <disc/settings.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #define FEED_MAX 15
 #define RECENT_ADDED_POOL 200
+#define N_AUTO_MIXES 5
 
-enum jkind { JK_HEADER, JK_MIX_FAV, JK_MIX_HEAVY, JK_MIX_ADDED, JK_MIX_PL, JK_RECENT, JK_HEAVY, JK_FAV, JK_ADDED };
+enum jkind { JK_HEADER, JK_MIX_AUTO, JK_MIX_FAV, JK_MIX_HEAVY, JK_MIX_ADDED, JK_MIX_PL, JK_RECENT, JK_HEAVY, JK_FAV, JK_ADDED };
 
 struct jrow {
 	enum jkind k;
@@ -24,15 +27,53 @@ struct jump {
 	struct hist_rank_list heavy;
 	struct fav_list favs;
 	struct items added;
+	struct mix_list mixes[N_AUTO_MIXES];
+	bool mix_ready[N_AUTO_MIXES];
+	int64_t mix_ts;
 	char **mix_pls;
 	int n_mix_pls;
 	struct jrow *rows;
 	int n_rows, cap_rows;
 	int hold_fav;
+	int hold_mix;
 };
 
 static const char *const headers[] = { "Quick Mixes", "Recently Played", "Heavy Rotation", "Favorites", "Recently Added" };
-static const char *const known_mixes[] = { "Daily Mix", "Heavy Rotation", "Forgotten Gems", "Favorites" };
+static const char *const known_mixes[] = {
+	"Daily Mix", "Discovery Mix", "High Energy", "Chill & Mellow",
+	"Heavy Rotation", "Forgotten Gems", "Favorites",
+};
+static uint32_t mix_salt[N_AUTO_MIXES];
+static int mix_salt_day;
+
+static int local_ymd(int64_t ts)
+{
+	time_t t = ts ? (time_t)ts : time(NULL);
+	struct tm tm;
+
+	localtime_r(&t, &tm);
+	return (tm.tm_year + 1900) * 10000 + (tm.tm_mon + 1) * 100 + tm.tm_mday;
+}
+
+static void ensure_salt_day(int64_t now_ts)
+{
+	int d = local_ymd(now_ts);
+
+	if (mix_salt_day != d) {
+		memset(mix_salt, 0, sizeof(mix_salt));
+		mix_salt_day = d;
+	}
+}
+
+static const char *mix_title_for(const struct jump *j, enum mix_kind kind)
+{
+	const char *t;
+
+	if (j->mixes[kind].title[0])
+		return j->mixes[kind].title;
+	t = mix_kind_title(kind, j->mix_ts);
+	return t ? t : "";
+}
 
 static const char *uri_basename(const char *uri)
 {
@@ -59,12 +100,56 @@ static void clear_data(struct jump *j)
 	hist_rank_list_free(&j->heavy);
 	fav_list_free(&j->favs);
 	items_free(&j->added);
+	for (int i = 0; i < N_AUTO_MIXES; i++) {
+		mix_list_free(&j->mixes[i]);
+		j->mix_ready[i] = false;
+	}
 	for (int i = 0; i < j->n_mix_pls; i++)
 		free(j->mix_pls[i]);
 	free(j->mix_pls);
 	j->mix_pls = NULL;
 	j->n_mix_pls = 0;
 	j->n_rows = 0;
+}
+
+static bool is_covered_by_native(const struct jump *j, const char *name)
+{
+	if (j->mix_ready[MIX_DAILY] && !strcmp(name, "Daily Mix"))
+		return true;
+	if (j->mix_ready[MIX_TIME_OF_DAY] && !strcmp(name, mix_title_for(j, MIX_TIME_OF_DAY)))
+		return true;
+	if (j->mix_ready[MIX_DISCOVERY] && !strcmp(name, "Discovery Mix"))
+		return true;
+	if (j->mix_ready[MIX_HIGH_ENERGY] && !strcmp(name, "High Energy"))
+		return true;
+	if (j->mix_ready[MIX_CHILL] && !strcmp(name, "Chill & Mellow"))
+		return true;
+	if (j->heavy.n > 0 && !strcmp(name, "Heavy Rotation"))
+		return true;
+	if (j->favs.n > 0 && !strcmp(name, "Favorites"))
+		return true;
+	return false;
+}
+
+static void generate_auto_mixes(struct jump *j)
+{
+	bool has_feat = mix_has_features();
+
+	j->mix_ts = (int64_t)time(NULL);
+	ensure_salt_day(j->mix_ts);
+	for (int k = 0; k < N_AUTO_MIXES; k++) {
+		if ((k == MIX_HIGH_ENERGY || k == MIX_CHILL) && !has_feat)
+			continue;
+		struct mix_opts opts = {
+			.limit = MIX_DEFAULT_LIMIT,
+			.now_ts = j->mix_ts,
+			.salt = mix_salt[k],
+		};
+		if (mix_generate(NULL, (enum mix_kind)k, &opts, &j->mixes[k]) > 0 && j->mixes[k].n > 0)
+			j->mix_ready[k] = true;
+		else
+			mix_list_free(&j->mixes[k]);
+	}
 }
 
 static void load_mix_playlists(struct jump *j)
@@ -81,7 +166,7 @@ static void load_mix_playlists(struct jump *j)
 				match = true;
 				break;
 			}
-		if (match) {
+		if (match && !is_covered_by_native(j, all[i]) && mpdc_list_len(all[i]) > 0) {
 			char **nv = realloc(j->mix_pls, (size_t)(j->n_mix_pls + 1) * sizeof(*nv));
 			if (nv) {
 				j->mix_pls = nv;
@@ -103,12 +188,20 @@ static void reload(struct jump *j)
 	fav_list(&j->favs);
 	if (app.mpd.connected) {
 		mpdc_recent_songs(RECENT_ADDED_POOL, &j->added);
+		if (j->added.n > 0)
+			generate_auto_mixes(j);
 		load_mix_playlists(j);
 	}
 
 	has_mix = j->favs.n > 0 || j->heavy.n > 0 || j->added.n > 0 || j->n_mix_pls > 0;
+	for (int k = 0; k < N_AUTO_MIXES; k++)
+		if (j->mix_ready[k])
+			has_mix = true;
 	if (has_mix) {
 		add_row(j, JK_HEADER, 0);
+		for (int k = 0; k < N_AUTO_MIXES; k++)
+			if (j->mix_ready[k])
+				add_row(j, JK_MIX_AUTO, k);
 		if (j->favs.n > 0)
 			add_row(j, JK_MIX_FAV, 0);
 		if (j->heavy.n > 0)
@@ -176,6 +269,16 @@ static void row(void *ctx, int idx, struct vrow *r)
 		r->header = true;
 		snprintf(r->text, sizeof(r->text), "%s", headers[w->i]);
 		break;
+	case JK_MIX_AUTO: {
+		enum mix_kind kind = (enum mix_kind)w->i;
+		const struct mix_list *m = &j->mixes[kind];
+		const char *sub = mix_kind_subtitle(kind, j->mix_ts, mix_salt[kind] > 0);
+		r->icon = LV_SYMBOL_PLAY;
+		snprintf(r->text, sizeof(r->text), "%s", mix_title_for(j, kind));
+		snprintf(r->sub, sizeof(r->sub), "%s", sub ? sub : "");
+		snprintf(r->right, sizeof(r->right), "%d song%s", m->n, m->n == 1 ? "" : "s");
+		break;
+	}
 	case JK_MIX_FAV:
 		r->icon = LV_SYMBOL_SHUFFLE;
 		snprintf(r->text, sizeof(r->text), "Favorites Mix");
@@ -261,6 +364,24 @@ static void play_favs(const struct jump *j, int start_rev, bool shuffle)
 	free(uris);
 }
 
+static void play_auto_mix(struct jump *j, enum mix_kind kind, bool shuffle)
+{
+	const struct mix_list *m = &j->mixes[kind];
+	const char *title = mix_title_for(j, kind);
+	char orig[128];
+
+	if (!j->mix_ready[kind] || m->n <= 0) {
+		ui_toast("No music here");
+		return;
+	}
+	snprintf(orig, sizeof(orig), "mix:%s", title);
+	mpdc_set_order(shuffle ? "random" : "noloop");
+	if (mpdc_play_uris(m->v, m->n, shuffle ? -1 : 0, orig) == 0)
+		nav_push(&scr_np, NULL);
+	else
+		ui_toast("Could not start playback");
+}
+
 static void click(void *ctx, int idx)
 {
 	struct jump *j = ctx;
@@ -269,6 +390,9 @@ static void click(void *ctx, int idx)
 
 	switch (w->k) {
 	case JK_HEADER:
+		break;
+	case JK_MIX_AUTO:
+		play_auto_mix(j, (enum mix_kind)w->i, false);
 		break;
 	case JK_MIX_FAV:
 		play_favs(j, 0, true);
@@ -350,18 +474,68 @@ static void fav_menu_picked(int choice, void *ctx)
 	}
 }
 
+static void mix_menu_picked(int choice, void *ctx)
+{
+	struct jump *j = ctx;
+	int kind = j->hold_mix;
+
+	if (kind < 0 || kind >= N_AUTO_MIXES)
+		return;
+	if (choice == 0) {
+		play_auto_mix(j, (enum mix_kind)kind, false);
+	} else if (choice == 1) {
+		int64_t now = (int64_t)time(NULL);
+		ensure_salt_day(now);
+		mix_salt[kind]++;
+		j->mix_ts = now;
+		mix_list_free(&j->mixes[kind]);
+		j->mix_ready[kind] = false;
+		struct mix_opts opts = {
+			.limit = MIX_DEFAULT_LIMIT,
+			.now_ts = j->mix_ts,
+			.salt = mix_salt[kind],
+		};
+		if (mix_generate(NULL, (enum mix_kind)kind, &opts, &j->mixes[kind]) > 0 && j->mixes[kind].n > 0) {
+			char msg[96];
+			j->mix_ready[kind] = true;
+			vlist_refresh(j->list);
+			snprintf(msg, sizeof(msg), "Remixed %s", mix_title_for(j, (enum mix_kind)kind));
+			ui_toast(msg);
+			play_auto_mix(j, (enum mix_kind)kind, false);
+		} else {
+			mix_list_free(&j->mixes[kind]);
+			reload(j);
+			ui_toast("No music here");
+		}
+	} else if (choice == 2) {
+		play_auto_mix(j, (enum mix_kind)kind, true);
+	} else if (choice == 3) {
+		ensure_salt_day((int64_t)time(NULL));
+		for (int k = 0; k < N_AUTO_MIXES; k++)
+			mix_salt[k]++;
+		reload(j);
+		ui_toast("All mixes remixed");
+	}
+}
+
 static void hold(void *ctx, int idx)
 {
-	static const char *const items[] = { "Play", "Shuffle favorites", "Remove favorite" };
+	static const char *const fav_items[] = { "Play", "Shuffle favorites", "Remove favorite" };
+	static const char *const mix_items[] = { "Play", "Remix (fresh batch)", "Shuffle mix", "Remix all mixes" };
 	struct jump *j = ctx;
 	struct jrow *w = &j->rows[idx];
 	const char *title, *sub;
 
+	if (w->k == JK_MIX_AUTO) {
+		j->hold_mix = w->i;
+		ui_menu(mix_title_for(j, (enum mix_kind)w->i), mix_items, 4, mix_menu_picked, j);
+		return;
+	}
 	if (w->k != JK_FAV)
 		return;
 	j->hold_fav = w->i;
 	meta_for_uri(j, j->favs.v[w->i], &title, &sub);
-	ui_menu(title, items, 3, fav_menu_picked, j);
+	ui_menu(title, fav_items, 3, fav_menu_picked, j);
 }
 
 static const struct vlist_ops ops = { .count = count, .row = row, .click = click, .hold = hold };
@@ -390,6 +564,8 @@ static lv_obj_t *create(void *arg)
 	struct jump *j = calloc(1, sizeof(*j));
 
 	(void)arg;
+	j->hold_fav = -1;
+	j->hold_mix = -1;
 	j->scr = ui_screen("Jump Back In", NULL);
 	lv_obj_set_user_data(j->scr, j);
 	j->list = vlist_create(j->scr, &ops, j);

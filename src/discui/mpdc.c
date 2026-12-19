@@ -4,6 +4,7 @@
 #include <disc/conn.h>
 #include <disc/mpddb.h>
 #include <disc/paths.h>
+#include <disc/settings.h>
 #include <disc/strpool.h>
 #include <disc/text.h>
 #include <poll.h>
@@ -401,11 +402,13 @@ const char *mpdc_order(void)
 void mpdc_set_order(const char *o)
 {
 	struct mpd_connection *c = mpdc();
+	bool autoplay = set_get_bool("play.autoplay_radio");
+	bool repeat = (!strcmp(o, "seq") && !autoplay) || !strcmp(o, "random") || !strcmp(o, "single");
 
 	if (!c)
 		return;
 	mpd_command_list_begin(c, false);
-	mpd_send_repeat(c, !strcmp(o, "seq") || !strcmp(o, "random") || !strcmp(o, "single"));
+	mpd_send_repeat(c, repeat);
 	mpd_send_random(c, !strcmp(o, "random"));
 	mpd_send_single(c, !strcmp(o, "single") || !strcmp(o, "once"));
 	mpd_command_list_end(c);
