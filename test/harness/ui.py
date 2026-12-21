@@ -32,6 +32,10 @@ class Row:
     def active(self):
         return "active" in self.flags
 
+    @property
+    def icon(self):
+        return next((f[5:] for f in self.flags if f.startswith("icon=")), None)
+
 
 @dataclass
 class Rows:

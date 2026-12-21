@@ -336,3 +336,18 @@ def test_cue_album_shows_its_tracks(stack, ui, mpd):
     assert ui.state()["nav"] == "home>folders>nowplaying"
     assert mpd.queue_files() == [f"Cue Artist/Cue Album/album.cue/track000{i}" for i in (1, 2, 3)]
     assert mpd.current()["Title"] == "Cue Two"
+
+
+FOLDER, SONG, PLAYLIST = "62a0ea", "9a9a9a", "f5c04a"
+
+
+@pytest.mark.stack(files={"data/mpd/playlists/Mix.m3u": "Long/Long Song.flac\n"})
+def test_icon_colors_tell_folders_songs_and_playlists_apart(stack, ui):
+    ui.folder(f"{stack.music}/Folders/A")
+    assert [(r.text, r.icon) for r in ui.rows().items] == [("B", FOLDER)]
+    ui.folder(f"{stack.music}/Folders/A/B/C")
+    assert [(r.text, r.icon) for r in ui.rows().items] == [("deep.flac", SONG)]
+    ui.goto("playlists")
+    assert [(r.text, r.icon) for r in ui.rows().items] == [("Mix", PLAYLIST)]
+    ui.goto("settings")
+    assert {r.icon for r in ui.rows().items} == {None}

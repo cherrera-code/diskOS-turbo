@@ -6,6 +6,7 @@ import io
 import json
 import subprocess
 import urllib.error
+import urllib.parse
 from email.message import Message
 from pathlib import Path
 
@@ -157,3 +158,82 @@ def test_fetch_lyrics_for_directory_skips_instrumental_and_writes_utf8_lf(tmp_pa
     assert not raw.startswith(b"\xef\xbb\xbf")
     assert b"\r\n" not in raw
     assert raw.decode("utf-8") == "[00:05.00] 蒼天に燃ゆ\n[00:10.00] どこまでも\n"
+
+
+def test_fetch_lyrics_normalizes_remaster_feat_symbols_and_collab_artist(tmp_path: Path):
+    album1 = tmp_path / "Metallica" / "1986 - Master of Puppets"
+    album2 = tmp_path / "Myles Smith" / "2024 - A Minute"
+    album3 = tmp_path / "SawanoHiroyuki[nZk]" / "2023 - V"
+    album1.mkdir(parents=True)
+    album2.mkdir(parents=True)
+    album3.mkdir(parents=True)
+
+    f1 = album1 / "01. Battery (2017 Remastered).flac"
+    f2 = album2 / "03. Waste (feat. James Bay).mp3"
+    f3 = album3 / "04. B∀LK.flac"
+    f4 = album3 / "11. 地球という名の都.flac"
+    for f in (f1, f2, f3, f4):
+        f.write_bytes(b"audio")
+
+    def fake_runner(cmd, **_kwargs):
+        target = Path(cmd[-1])
+        if "Battery" in target.name:
+            out = "15024000\n48000\nTITLE=Battery (2017 Remastered)\nARTIST=Metallica\nALBUM=Master of Puppets\n"
+        elif "Waste" in target.name:
+            return subprocess.CompletedProcess(
+                cmd,
+                0,
+                stdout=json.dumps(
+                    {
+                        "format": {
+                            "duration": "195.0",
+                            "tags": {
+                                "TITLE": "Waste (feat. James Bay)",
+                                "ARTIST": "Myles Smith",
+                                "ALBUM": "A Minute...",
+                            },
+                        }
+                    }
+                ),
+                stderr="",
+            )
+        elif "B∀LK" in target.name:
+            out = "9600000\n48000\nTITLE=B∀LK\nARTIST=SawanoHiroyuki[nZk]:suis\nALBUM=V\n"
+        else:
+            out = "12000000\n48000\nTITLE=地球という名の都\nARTIST=SawanoHiroyuki[nZk]:ASKA\nALBUM=V\n"
+        return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr="")
+
+    seen_queries: list[tuple[str, str, str]] = []
+
+    def fake_open(req, timeout=15.0):  # noqa: ARG001
+        parsed = urllib.parse.urlparse(req.full_url)
+        qs = urllib.parse.parse_qs(parsed.query)
+        t = qs.get("track_name", [""])[0]
+        a = qs.get("artist_name", [""])[0]
+        alb = qs.get("album_name", [""])[0]
+        seen_queries.append((t, a, alb))
+
+        if t == "Battery" and a == "Metallica" and alb == "":
+            return _FakeResp([{"id": 1, "trackName": "Battery", "artistName": "Metallica", "duration": 313.0, "syncedLyrics": "[00:10.00] Battery"}])
+        if t == "Waste" and a == "Myles Smith" and alb == "":
+            return _FakeResp([{"id": 2, "trackName": "Waste", "artistName": "Myles Smith", "duration": 195.0, "syncedLyrics": "[00:05.00] Waste"}])
+        if t == "BALK" and a == "SawanoHiroyuki[nZk]" and alb == "":
+            return _FakeResp([{"id": 3, "trackName": "B∀LK", "artistName": "SawanoHiroyuki[nZk]", "duration": 200.0, "syncedLyrics": "[00:08.00] BALK"}])
+        if t == "地球という名の都" and a == "SawanoHiroyuki[nZk]" and alb == "":
+            return _FakeResp([{"id": 4, "trackName": "地球という名の都", "artistName": "SawanoHiroyuki[nZk]", "duration": 250.0, "syncedLyrics": "[00:12.00] 地球"}])
+        return _FakeResp([])
+
+    client = LrclibClient(delay_s=0.0, opener=fake_open, sleep_fn=lambda _s: None)
+    res = fetch_lyrics_for_directory(
+        tmp_path,
+        client=client,
+        runner=fake_runner,
+        which_fn=lambda n: f"/usr/bin/{n}" if n in ("metaflac", "ffprobe") else None,
+    )
+    assert res.errors == []
+    assert res.not_found == []
+    assert len(res.fetched) == 4
+    assert ("Battery", "Metallica", "") in seen_queries
+    assert ("Waste", "Myles Smith", "") in seen_queries
+    assert ("BALK", "SawanoHiroyuki[nZk]", "") in seen_queries
+    assert ("地球という名の都", "SawanoHiroyuki[nZk]", "") in seen_queries

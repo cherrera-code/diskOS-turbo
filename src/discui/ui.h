@@ -67,9 +67,13 @@ struct vrow {
 	char text[256];
 	char sub[160];
 	char right[32];
-	bool active, dim, header, swatch;
-	lv_color_t swatch_color;
+	bool active, dim, header, swatch, icon_tint;
+	lv_color_t swatch_color, icon_color;
 };
+
+#define ICON_FOLDER 0x62A0EA
+#define ICON_SONG 0x9A9A9A
+#define ICON_PLAYLIST 0xF5C04A
 
 struct vlist_ops {
 	int (*count)(void *ctx);

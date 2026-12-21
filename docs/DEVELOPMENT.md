@@ -130,6 +130,7 @@ Patches:
 - Codec choice: discsys watches bluez-alsa's PCMs over D-Bus. When a headset's codec is not the chosen one (`GetCodecs` lists what it supports), it calls `PCM1.SelectCodec` and pauses MPD around the switch. bluez-alsa rebuilds the transport, so the PCM goes away and comes back.
 - discsys waits 2 s after a PCM appears before `SelectCodec`, and retries once. Earlier, it cancels BlueZ's AVDTP Open and crashed bluetoothd 5.79.
 - Headphone buttons: discsys registers with BlueZ as a media player (`Media1.RegisterPlayer`), so no `uinput` is needed.
+- Track metadata: discsys publishes the `Metadata` property (MPRIS format: `xesam:title`, `xesam:artist`, `xesam:album`, `xesam:trackNumber`, `mpris:length`) of the registered player, and the `Position` (int64 µs) at each MPD player event. Tags are trimmed to valid UTF-8 after `snprintf` truncation so BlueZ does not reject the whole property, `Position` is skipped when duration is unknown, and `RegisterPlayer` emits both initial `Metadata` and `Position`.
 
 ### Long lists
 

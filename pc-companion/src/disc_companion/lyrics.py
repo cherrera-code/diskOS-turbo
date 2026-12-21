@@ -24,6 +24,51 @@ LRCLIB_GET_URL = "https://lrclib.net/api/get"
 
 _TRACK_PREFIX_RE = re.compile(r"^\d{1,3}[\s._-]+")
 _INSTRUMENTAL_RE = re.compile(r"\((?:inst(?:rumental)?|off\s*vocal)\)|\[(?:inst(?:rumental)?|off\s*vocal)\]", re.IGNORECASE)
+_TITLE_SUFFIX_RE = re.compile(
+    r"\s*(?:\([^)]*(?:remaster(?:ed)?|feat\.?|ft\.?|radio\s+edit|album\s+version|single\s+version|deluxe|bonus\s+track|live|acoustic|mono|stereo|mix)[^)]*\)|"
+    r"\[[^\]]*(?:remaster(?:ed)?|feat\.?|ft\.?|radio\s+edit|album\s+version|single\s+version|deluxe|bonus\s+track|live|acoustic|mono|stereo|mix)[^\]]*\])\s*",
+    re.IGNORECASE,
+)
+_SYMBOL_TRANSLATION = str.maketrans({
+    "∀": "A",
+    "∃": "E",
+    "Ø": "O",
+    "ø": "o",
+    "×": "x",
+    "’": "'",
+    "‘": "'",
+    "“": '"',
+    "”": '"',
+})
+
+
+def _strip_title_variants(title: str) -> str:
+    cleaned = title.translate(_SYMBOL_TRANSLATION)
+    prev = None
+    while prev != cleaned:
+        prev = cleaned
+        cleaned = _TITLE_SUFFIX_RE.sub(" ", cleaned).strip()
+    return re.sub(r"\s+", " ", cleaned).strip() or title.translate(_SYMBOL_TRANSLATION).strip() or title
+
+
+def _artist_fallbacks(meta: TrackMetadata) -> list[str]:
+    seeds = [meta.artist, meta.album_artist]
+    out: list[str] = []
+    seen: set[str] = set()
+    for raw in seeds:
+        val = raw.strip()
+        if not val:
+            continue
+        candidates = [val]
+        primary = re.split(r"\s*(?::|\bfeat\.?\b|\bft\.?\b|,|&)\s*", val, maxsplit=1, flags=re.IGNORECASE)[0].strip()
+        if primary and primary != val:
+            candidates.append(primary)
+        for cand in candidates:
+            key = cand.casefold()
+            if key not in seen:
+                seen.add(key)
+                out.append(cand)
+    return out
 
 
 @dataclass(frozen=True)
@@ -144,14 +189,17 @@ def score_candidate(candidate: dict[str, object], meta: TrackMetadata, synced_on
     cand_title = _norm(str(candidate.get("trackName") or candidate.get("name") or ""))
     cand_artist = _norm(str(candidate.get("artistName") or ""))
     cand_album = _norm(str(candidate.get("albumName") or ""))
-    want_title = _norm(meta.title)
-    want_artist = _norm(meta.artist or meta.album_artist)
+    want_title = _norm(_strip_title_variants(meta.title))
+    want_raw_title = _norm(meta.title)
+    want_artist = _norm(_artist_fallbacks(meta)[0] if _artist_fallbacks(meta) else (meta.artist or meta.album_artist))
     want_album = _norm(meta.album)
 
-    if want_title and cand_title:
-        if cand_title == want_title:
+    if (want_title or want_raw_title) and cand_title:
+        if cand_title == want_raw_title or cand_title == want_title:
             score += 40.0
-        elif want_title in cand_title or cand_title in want_title:
+        elif (want_title and (want_title in cand_title or cand_title in want_title)) or (
+            want_raw_title and (want_raw_title in cand_title or cand_title in want_raw_title)
+        ):
             score += 20.0
         else:
             score -= 25.0
@@ -303,25 +351,56 @@ def fetch_lyrics_for_directory(
             continue
 
         try:
-            candidates = api.search(meta.title, meta.artist or meta.album_artist, meta.album)
-            if not candidates and meta.artist:
-                candidates = api.search(meta.title, meta.artist, "")
-            if not candidates:
-                not_found.append(rel_audio)
-                continue
+            clean_title = _strip_title_variants(meta.title)
+            artists = _artist_fallbacks(meta)
+            primary_artist = artists[0] if artists else ""
 
-            ranked = sorted(candidates, key=lambda c: score_candidate(c, meta, synced_only=synced_only), reverse=True)
-            best = ranked[0]
-            best_score = score_candidate(best, meta, synced_only=synced_only)
-            if best_score < 0:
-                # Try /api/get/{id} if search omitted full lyrics payload
-                rec_id = best.get("id")
-                if isinstance(rec_id, int):
-                    full = api.get_by_id(rec_id)
-                    if full is not None:
-                        best = full
-                        best_score = score_candidate(best, meta, synced_only=synced_only)
-            if best_score < 0:
+            queries: list[tuple[str, str, str]] = [(meta.title, primary_artist, meta.album)]
+            if primary_artist:
+                queries.append((meta.title, primary_artist, ""))
+            if clean_title != meta.title:
+                if primary_artist:
+                    queries.append((clean_title, primary_artist, meta.album))
+                    queries.append((clean_title, primary_artist, ""))
+                else:
+                    queries.append((clean_title, "", ""))
+            for alt_artist in artists[1:]:
+                queries.append((meta.title, alt_artist, ""))
+                if clean_title != meta.title:
+                    queries.append((clean_title, alt_artist, ""))
+            if not primary_artist:
+                queries.append((meta.title, "", ""))
+
+            dedup_queries: list[tuple[str, str, str]] = []
+            seen_q: set[tuple[str, str, str]] = set()
+            for q in queries:
+                if q not in seen_q:
+                    seen_q.add(q)
+                    dedup_queries.append(q)
+
+            best: dict[str, object] | None = None
+            best_score = -1000.0
+            for q_title, q_artist, q_album in dedup_queries:
+                candidates = api.search(q_title, q_artist, q_album)
+                if not candidates:
+                    continue
+                ranked = sorted(candidates, key=lambda c: score_candidate(c, meta, synced_only=synced_only), reverse=True)
+                top = ranked[0]
+                top_score = score_candidate(top, meta, synced_only=synced_only)
+                if top_score < 0:
+                    rec_id = top.get("id")
+                    if isinstance(rec_id, int):
+                        full = api.get_by_id(rec_id)
+                        if full is not None:
+                            top = full
+                            top_score = score_candidate(top, meta, synced_only=synced_only)
+                if top_score > best_score:
+                    best = top
+                    best_score = top_score
+                if best_score >= 100.0:
+                    break
+
+            if best is None or best_score < 0:
                 not_found.append(rel_audio)
                 continue
 

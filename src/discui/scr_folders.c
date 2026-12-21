@@ -76,6 +76,8 @@ static void row(void *ctx, int idx, struct vrow *r)
 		return;
 	e = &dl(f)->v[idx];
 	r->icon = e->dir ? LV_SYMBOL_DIRECTORY : LV_SYMBOL_AUDIO;
+	r->icon_tint = true;
+	r->icon_color = lv_color_hex(e->dir ? ICON_FOLDER : ICON_SONG);
 	snprintf(r->text, sizeof(r->text), "%s", e->label ? e->label : e->name);
 	if (!e->dir && f->playing[0]) {
 		full_path(f, idx, full, sizeof(full));
