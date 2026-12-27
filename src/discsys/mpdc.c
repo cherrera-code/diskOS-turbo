@@ -448,7 +448,7 @@ static bool bt_track_of_mpd(struct mpd_connection *c)
 	return true;
 }
 
-void mpdc_refresh(bool player)
+void mpdc_refresh(bool player, bool mixer)
 {
 	struct mpd_connection *c = mpdc();
 	struct mpd_status *s;
@@ -483,7 +483,10 @@ void mpdc_refresh(bool player)
 	bool err = mpd_status_get_error(s) != NULL;
 	mpd_status_free(s);
 	track_update(c, prev, song_id, next_song_id, qlen, elapsed_ms, total_ms, repeat, single, err);
-	if (vol >= 0 && vol != sys.volume && sys.outputs_enabled == 1)
+	/* React to the mixer only when a mixer event (or the connect sync)
+	 * asked for it: a poll between an output loss and its event would
+	 * otherwise announce the volume with the stale output. */
+	if (mixer && vol >= 0 && vol != sys.volume && sys.outputs_enabled == 1)
 		volume_on_mixer(vol);
 	if (song_id != last_song && bt_track_of_mpd(c))
 		last_song = song_id;
@@ -782,7 +785,7 @@ static gboolean on_idle(gint fd, GIOCondition cond, gpointer data)
 		output_update();
 	}
 	if (ev & (MPD_IDLE_PLAYER | MPD_IDLE_MIXER | MPD_IDLE_OPTIONS | MPD_IDLE_QUEUE))
-		mpdc_refresh((ev & MPD_IDLE_PLAYER) != 0);
+		mpdc_refresh((ev & MPD_IDLE_PLAYER) != 0, (ev & MPD_IDLE_MIXER) != 0);
 	if (!mpd_send_idle_mask(idle, IDLE_MASK))
 		goto lost;
 	return G_SOURCE_CONTINUE;
@@ -820,7 +823,7 @@ static gboolean try_connect(gpointer data)
 	library_on_mpd();
 	volume_output_changed();
 	volume_on_mpd_connect();
-	mpdc_refresh(true);
+	mpdc_refresh(true, true);
 	output_update();
 	return G_SOURCE_REMOVE;
 }
@@ -830,6 +833,7 @@ static void schedule_retry(void)
 	if (!retry_src)
 		retry_src = g_timeout_add(1000, try_connect, NULL);
 }
+
 
 void mpdc_init(void)
 {

@@ -49,6 +49,28 @@ static void err(struct client *cl, const char *msg)
 	reply(cl, &b);
 }
 
+/* The UI loads the settings file on startup, which can happen before the
+ * system service has saved its own changes (auto-detected folders wait for
+ * MPD to connect). Push every current value so a fresh UI starts in sync.
+ * The font and accent stay out: a failed save would make the UI restart with
+ * the old values, the sync would push the new ones again, and the crash
+ * guard (which ui_restart clears) would not stop the loop. */
+static void sync_settings(struct client *cl)
+{
+	for (int i = 0; i < set_ndefs; i++) {
+		struct kvbuf b;
+		const char *key = set_defs[i].key;
+
+		if (!strcmp(key, "ui.font") || !strcmp(key, "ui.accent"))
+			continue;
+		kv_init(&b);
+		kv_raw(&b, "!set");
+		kv_str(&b, "key", set_defs[i].key);
+		kv_str(&b, "val", set_get(set_defs[i].key));
+		reply(cl, &b);
+	}
+}
+
 void ev_send(const char *line)
 {
 	for (int i = 0; i < MAX_CLIENTS; i++)
@@ -152,6 +174,8 @@ static void handle(struct client *cl, char *line)
 		}
 		ok(cl);
 		snapshot(cl, "!state");
+		if (cl->ui)
+			sync_settings(cl);
 	} else if (!strcmp(cmd, "pong")) {
 		cl->missed = 0;
 	} else if (!strcmp(cmd, "drawn")) {
@@ -196,8 +220,12 @@ static void handle(struct client *cl, char *line)
 			screen_toggle();
 		else if (!strcmp(a1, "activity"))
 			screen_activity();
+		else if (!strcmp(a1, "hold"))
+			screen_hold(true);
+		else if (!strcmp(a1, "release"))
+			screen_hold(false);
 		else {
-			err(cl, "usage: screen on|off|lock|unlock|toggle|activity");
+			err(cl, "usage: screen on|off|lock|unlock|toggle|activity|hold|release");
 			return;
 		}
 		ok(cl);
@@ -371,6 +399,8 @@ static void drop(struct client *cl)
 		g_source_remove(cl->src);
 	cl->src = 0;
 	lc_close(&cl->c);
+	if (cl->ui)
+		screen_hold(false);
 	cl->used = cl->watch = cl->ui = false;
 }
 
@@ -386,6 +416,8 @@ static gboolean on_client(gint fd, GIOCondition cond, gpointer data)
 	if (cl->c.dead || (cl->c.eof && !lc_pending(&cl->c))) {
 		cl->src = 0;
 		lc_close(&cl->c);
+		if (cl->ui)
+			screen_hold(false);
 		cl->used = cl->watch = cl->ui = false;
 		return G_SOURCE_REMOVE;
 	}
